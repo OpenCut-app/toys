@@ -33,7 +33,7 @@ export interface Format {
 /** What the host can do: its media backend, and its own converters. */
 export interface Offer {
   media?: Capabilities;
-  /** Host operations: "text", "archive", "mesh", "trace" and "pdf". */
+  /** Host converters: "markup", "document", "ocr", "transcribe", "archive", "mesh", "trace" and "pdf". */
   operations?: string[];
 }
 

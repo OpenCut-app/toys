@@ -1,0 +1,42 @@
+{
+  "name": "opencut-converter-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "engine": "cd .. && blood pkg fetch && blood build converter --target wasm32-unknown-unknown --emit cdylib --release --opt s -o web/public/convert.wasm"
+  },
+  "dependencies": {
+    "@hyzyla/pdfium": "3.0.1",
+    "@mediabunny/aac-encoder": "1.66.8",
+    "@mediabunny/flac-encoder": "1.66.8",
+    "@mediabunny/mp3-encoder": "1.66.8",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@visioncortex/vtracer": "1.1.0",
+    "docx": "9.21.0",
+    "fflate": "0.8.4",
+    "hast-util-from-html": "2.1.0",
+    "hast-util-to-mdast": "10.1.4",
+    "hast-util-to-text": "4.0.5",
+    "mdast-util-gfm": "3.1.0",
+    "mdast-util-to-markdown": "2.2.6",
+    "mediabunny": "1.66.8",
+    "micromark": "4.0.3",
+    "micromark-extension-gfm": "3.0.0",
+    "pdf-lib": "1.17.1",
+    "tesseract.js-core": "6.1.2",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@types/hast": "3.0.5",
+    "@types/node": "24.19.5",
+    "@types/three": "0.188.0",
+    "playwright-core": "1.66.1",
+    "typescript": "6.0.3",
+    "vite": "8.4.6"
+  }
+}

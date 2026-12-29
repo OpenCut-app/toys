@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0d0405" />
+    <meta name="description" content="Convert images, video and audio in your browser. Files never leave your device." />
+    <title>Converter · toys</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <h1 class="wordmark"><span class="toys">toys</span><span class="dot" aria-hidden="true">·</span><span>converter</span></h1>
+      <p class="lede">Convert files right in your browser. Nothing is uploaded.</p>
+    </header>
+
+    <main>
+      <section class="drop" id="drop" aria-labelledby="drop-title">
+        <input id="files" type="file" multiple class="visually-hidden" />
+        <h2 id="drop-title" class="drop-title">Drop files here</h2>
+        <p class="drop-hint">or</p>
+        <label for="files" class="button primary pick">Choose files</label>
+      </section>
+
+      <p id="status" class="status" role="status" aria-live="polite">Getting ready…</p>
+
+      <section id="selection" class="panel" aria-labelledby="selection-title" hidden>
+        <div class="panel-head">
+          <h2 id="selection-title">Files</h2>
+          <button type="button" class="button quiet" id="clear">Clear</button>
+        </div>
+        <ul id="file-list" class="files"></ul>
+      </section>
+
+      <section id="choose" class="panel" aria-labelledby="choose-title" hidden>
+        <div class="panel-head">
+          <h2 id="choose-title">Convert to</h2>
+          <label class="search">
+            <span class="visually-hidden">Search formats</span>
+            <input id="search" type="search" placeholder="Search formats" autocomplete="off" spellcheck="false" />
+          </label>
+        </div>
+        <div id="formats" class="formats"></div>
+        <p id="no-formats" class="muted" hidden></p>
+
+        <div id="settings" class="settings" hidden>
+          <label id="encoding-field" class="field" hidden>
+            <span>Encoding</span>
+            <select id="encoding"></select>
+          </label>
+          <label id="quality-field" class="field" hidden>
+            <span>Quality</span>
+            <select id="quality">
+              <option value="60">Smaller file</option>
+              <option value="82" selected>Balanced</option>
+              <option value="95">High quality</option>
+            </select>
+          </label>
+          <label id="height-field" class="field" hidden>
+            <span>Max height</span>
+            <input id="height" inputmode="numeric" placeholder="Original" autocomplete="off" />
+          </label>
+          <label id="limit-field" class="field" hidden>
+            <span>Size limit</span>
+            <input id="limit" placeholder="None, e.g. 10 MB" autocomplete="off" />
+          </label>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="button primary big" id="convert" disabled>Convert</button>
+          <button type="button" class="button" id="cancel" hidden>Cancel</button>
+          <p id="summary" class="muted summary"></p>
+        </div>
+        <div id="progress" class="progress" role="progressbar" aria-label="Conversion progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
+          <div class="bar"></div>
+        </div>
+      </section>
+
+      <section id="results" class="panel" aria-labelledby="results-title" hidden>
+        <div class="panel-head">
+          <h2 id="results-title">Done</h2>
+          <button type="button" class="button primary" id="download-all" hidden>Download all (ZIP)</button>
+        </div>
+        <ul id="result-list" class="files"></ul>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p>Everything runs on this device with the browser’s own codecs. Formats appear only when this browser can write them.</p>
+    </footer>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    // Core's sources and the Raycast extension's shared converters sit in
+    // folders without node_modules in CI, so their imports resolve to this package's.
+    "paths": {
+      "mediabunny": ["./node_modules/mediabunny"],
+      "hast-util-from-html": ["./node_modules/hast-util-from-html"],
+      "hast-util-to-mdast": ["./node_modules/hast-util-to-mdast"],
+      "hast-util-to-text": ["./node_modules/hast-util-to-text"],
+      "mdast-util-gfm": ["./node_modules/mdast-util-gfm"],
+      "mdast-util-to-markdown": ["./node_modules/mdast-util-to-markdown"],
+      "micromark": ["./node_modules/micromark"],
+      "micromark-extension-gfm": ["./node_modules/micromark-extension-gfm"],
+      "hast": ["./node_modules/@types/hast"],
+      "three": ["./node_modules/@types/three"]
+    }
+  },
+  "include": ["src", "test", "vite.config.ts"]
+}
