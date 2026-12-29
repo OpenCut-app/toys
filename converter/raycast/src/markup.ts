@@ -1,4 +1,3 @@
-import { parse } from "node:path";
 import type { Element, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { toMdast } from "hast-util-to-mdast";
@@ -93,12 +92,13 @@ function pageContent(html: string) {
   return mains.length === 1 && toText(mains[0]).trim() ? mains[0] : root;
 }
 
-export function convertMarkup(source: string, input: "md" | "html", format: "md" | "html" | "txt", path: string) {
+/** `name` is the source file's name without its extension: the HTML page title. */
+export function convertMarkup(source: string, input: "md" | "html", format: "md" | "html" | "txt", name: string) {
   const text = source.replace(/^\uFEFF/, "");
   const html = input === "md" ? micromark(text, { extensions: [gfm()], htmlExtensions: [gfmHtml()] }) : text;
   if (format === "html") {
     if (!html.trim()) throw new Error("No readable text found.");
-    const title = parse(path).name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    const title = name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
     return `<!doctype html>
 <html>
 <head>

@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { parentPort, workerData } from "node:worker_threads";
 import { PDFiumLibrary } from "@hyzyla/pdfium";
@@ -95,7 +95,7 @@ async function convertDocument(request: DocumentRequest) {
     const data = await readFile(request.path);
     if (request.input === "html" || request.input === "md") {
       if (request.input === request.format) return writeFile(request.target, data, { flag: "wx" });
-      textPages.push(convertMarkup(data.toString("utf8"), request.input, request.format, request.path));
+      textPages.push(convertMarkup(data.toString("utf8"), request.input, request.format, parse(request.path).name));
     } else if (request.input === "image") {
       textPages.push(await recognize(decodeRaster(data, true)));
     } else {
