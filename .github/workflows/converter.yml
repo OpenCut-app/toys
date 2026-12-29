@@ -81,3 +81,38 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
 
+  web:
+    needs: engine
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: toys/converter/web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: toys
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenCut-app/core
+          ref: ${{ needs.engine.outputs.core }}
+          path: core
+      - uses: actions/download-artifact@v4
+        with:
+          name: converter-wasm
+          path: toys/converter/web/public
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: toys/converter/web/package-lock.json
+      - run: npm ci
+      - name: Install a headless browser
+        run: npx playwright-core install --with-deps chromium
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: converter-web
+          path: toys/converter/web/dist
+          if-no-files-found: error
