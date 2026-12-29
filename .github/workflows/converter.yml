@@ -1,0 +1,66 @@
+name: File converter
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "converter/**"
+      - ".github/workflows/converter.yml"
+  pull_request:
+    paths:
+      - "converter/**"
+      - ".github/workflows/converter.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: converter
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood and the WebAssembly toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+          version=$(sed -nE 's/^[[:space:]]*toolchain:[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)"[[:space:]]*$/\1/p' workspace.blood)
+          test -n "$version"
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$version"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood check
+      - run: blood lint --dead
+      - run: blood test
+      - run: npm --prefix raycast run engine
+      - uses: actions/upload-artifact@v4
+        with:
+          name: converter-wasm
+          path: converter/raycast/assets/convert.wasm
+          if-no-files-found: error
+
+  raycast:
+    needs: engine
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: converter/raycast
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: converter-wasm
+          path: converter/raycast/assets
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: converter/raycast/package-lock.json
+      - run: choco install ffmpeg -y --no-progress
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm run lint
