@@ -4,11 +4,13 @@ A Raycast extension (Windows and macOS) that converts almost any file to another
 
 ## Boundary
 
-Blood decides, TypeScript executes. The format catalog, compatibility checks and conversion plans live in the Blood package at `engine`, compiled to `raycast/assets/convert.wasm` and called through `raycast/src/plan.ts`. TypeScript owns the Raycast UI, file and process I/O, and the native libraries (FFmpeg/ffprobe, PDFium, Tesseract, transcribe.cpp, three.js). New decision logic goes in Blood, not TypeScript.
+Blood decides, TypeScript executes. The format catalog, compatibility checks and conversion plans live in the Blood package at `engine`, compiled to `raycast/assets/convert.wasm` and called through `host/engine.ts`. New decision logic goes in Blood, not TypeScript.
+
+Plans are in media terms (a container, codecs, sizes, rates), never a tool's arguments. A media backend from [OpenCut core](https://github.com/OpenCut-app/core) runs them and reports what it can read and write; the catalog only offers what the backend and the host's own converters report. `raycast/src/backend.ts` chooses FFmpeg. TypeScript owns the Raycast UI, file I/O, and the host's own converters (PDFium, Tesseract, transcribe.cpp, three.js).
 
 ## Commands
 
-Run from `converter/raycast`. Use npm, not Bun: Raycast needs npm's launcher in `node_modules/.bin`.
+Check out OpenCut core next to this repository (`core` beside `toys`) at the commit pinned in `engine/package.blood`: the extension imports its media backend from there. Run from `converter/raycast`. Use npm, not Bun: Raycast needs npm's launcher in `node_modules/.bin`.
 
 ```sh
 npm ci

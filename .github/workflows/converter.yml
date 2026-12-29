@@ -20,6 +20,8 @@ jobs:
     defaults:
       run:
         working-directory: converter
+    outputs:
+      core: ${{ steps.core.outputs.rev }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Blood and the WebAssembly toolchain
@@ -31,6 +33,12 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh" --version "$version"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      # The TypeScript hosts use the media backends from the same core commit.
+      - id: core
+        run: |
+          rev=$(sed -nE 's/^[[:space:]]*rev:[[:space:]]*"([0-9a-f]{40})"[[:space:]]*$/\1/p' engine/package.blood | sort -u)
+          test "$(echo "$rev" | wc -l)" -eq 1 && test -n "$rev"
+          echo "rev=$rev" >> "$GITHUB_OUTPUT"
       - run: blood pkg fetch
       - run: blood check
       - run: blood lint --dead engine
@@ -47,21 +55,29 @@ jobs:
     runs-on: windows-latest
     defaults:
       run:
-        working-directory: converter/raycast
+        working-directory: toys/converter/raycast
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: toys
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenCut-app/core
+          ref: ${{ needs.engine.outputs.core }}
+          path: core
       - uses: actions/download-artifact@v4
         with:
           name: converter-wasm
-          path: converter/raycast/assets
+          path: toys/converter/raycast/assets
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: converter/raycast/package-lock.json
+          cache-dependency-path: toys/converter/raycast/package-lock.json
       - run: choco install ffmpeg -y --no-progress
       - run: npm ci
       - run: npm test
       - run: npm run build
       - run: npm run typecheck
       - run: npm run lint
+

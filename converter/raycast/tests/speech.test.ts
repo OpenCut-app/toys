@@ -47,10 +47,7 @@ if (cache && recording)
     t.after(() => rm(root, { recursive: true, force: true }));
     const assets = resolve("assets");
     const tools = await findTools(process.env.OPENCUT_MEDIA_TOOLS, assets, cache);
-    const engine = createEngine(
-      await WebAssembly.compile(await readFile(join(assets, "convert.wasm"))),
-      tools.encoders,
-    );
+    const engine = createEngine(await WebAssembly.compile(await readFile(join(assets, "convert.wasm"))), tools.offer);
     const format = engine.catalog.find((f) => f.id === "txt")!;
     const source = await inspect(tools, resolve(recording));
     const options = { ...settingsFor(format, {}), location: "custom" as const, folder: join(root, "result") };

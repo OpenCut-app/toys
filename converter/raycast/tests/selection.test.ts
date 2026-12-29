@@ -16,9 +16,10 @@ import { selectionFor, makeJob } from "../src/targets.ts";
 import { selectedFiles } from "../src/selection.ts";
 import { readFile } from "node:fs/promises";
 import { createEngine } from "../src/plan.ts";
+import { installed } from "./installed.ts";
 
 const wasm = await WebAssembly.compile(await readFile(new URL("../assets/convert.wasm", import.meta.url)));
-const engine = createEngine(wasm, new Set(["libwebp", "mjpeg", "png", "libx264", "aac", "libmp3lame"]));
+const engine = createEngine(wasm, installed("libwebp", "mjpeg", "png", "libx264", "aac", "libmp3lame"));
 const picture: Source = { path: "picture.png", kind: "image", durationMs: 0 };
 const sound = { index: 0, sampleRate: 48000, channels: 2 };
 const clip: Source = { path: "clip.mov", kind: "video", durationMs: 5000, sound };
@@ -124,7 +125,7 @@ test("a silent movie blocks audio conversion for the entire selection", () => {
 });
 
 test("the menu only needs names, even for 150 files and no installed encoders", () => {
-  const menu = createEngine(wasm, new Set());
+  const menu = createEngine(wasm, installed());
   const paths = Array.from({ length: 150 }, (_, i) => `not-on-disk/${i}.JPEG`);
   const formats = selectionFor(paths, menu).formats;
   assert.equal(formats[0].id, "webp");
@@ -162,14 +163,14 @@ test("the visible titles are short and the list never plans a preview", () => {
 });
 
 test("Blood filters missing codecs, including the soundtrack only when the input has sound", () => {
-  const videoOnly = createEngine(wasm, new Set(["libx264"]));
+  const videoOnly = createEngine(wasm, installed("libx264"));
   assert.equal(videoOnly.outputs(clip).size, 0);
   assert.equal(videoOnly.outputs({ ...clip, sound: undefined }).has("mp4"), true);
-  assert.equal(createEngine(wasm, new Set()).outputs(picture).size, 0);
+  assert.equal(createEngine(wasm, installed()).outputs(picture).size, 0);
 });
 
 test("the verified picker and the planner require the chosen codec for every stream", () => {
-  const restricted = createEngine(wasm, new Set(["libx265", "prores_ks", "aac"]));
+  const restricted = createEngine(wasm, installed("libx265", "prores_ks", "aac"));
   const movie = { ...clip, picture: { index: 0, width: 640, height: 360, fps: [30, 1] as [number, number] } };
   const silent = { ...movie, path: "silent.mp4", sound: undefined };
   const menu = selectionFor([movie.path, silent.path], restricted, {}, [movie, silent]);
@@ -179,7 +180,7 @@ test("the verified picker and the planner require the chosen codec for every str
     ["hevc"],
   );
   assert.equal(encodingFor(job.options).codec, "hevc");
-  assert.ok(restricted.plan(movie, job.options).video_args.includes("libx265"));
+  assert.equal(restricted.plan(movie, job.options).job?.video?.codec, "hevc");
   assert.equal(makeJob(menu, {}, "mov"), undefined);
   const silentOnly = selectionFor([silent.path], restricted, {}, [silent]);
   assert.equal(makeJob(silentOnly, {}, "mov")!.options.encoding, "prores");

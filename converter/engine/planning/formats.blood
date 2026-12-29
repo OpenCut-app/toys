@@ -13,22 +13,30 @@ pub struct Suffix {
 }
 
 // A format's first supported encoding is its default. Named choices carry
-// their own rate controls, stream requirements and FFmpeg options.
+// their own rate controls and stream requirements, in media vocabulary.
 @derive(std.Json)
 pub struct Encoding {
+    // The choice's key, and the codec an unchanged file must already have.
     codec: str = ""
     label: str = ""
     names: Vec<str> = Vec.new()
     // Only these spellings can select both the container and the setting.
     shortcuts: Vec<str> = Vec.new()
-    encoder: str
-    soundtrack: str = ""
+    // The codecs written: the picture or video stream, the sound, the cues.
+    video: str = ""
+    audio: str = ""
+    subtitle: str = ""
+    // A single picture can be written. Some formats exist only as animations.
+    still: bool = true
     size_limit: bool = false
     fixed_quality: bool = false
     sample_bits: u32 = 0
     audio_bps: u64 = 0
     video_centibits: u32 = 0
-    args: Vec<str> = Vec.new()
+    // Rates the format requires, whatever the input has.
+    sample_rate: u32 = 0
+    channels: u32 = 0
+    frame_rate: u32 = 0
 }
 
 @derive(std.Json)
@@ -37,8 +45,7 @@ pub struct Format {
     kind: Kind
     encodings: Vec<Encoding>
     setting: str = ""
-    motion: str = ""
-    muxer_args: Vec<str> = Vec.new()
+    motion: bool = false
     suffixes: Vec<Suffix> = Vec.new()
     // Exact names such as SubRip are not filename extensions.
     aliases: Vec<str> = Vec.new()
@@ -52,20 +59,25 @@ pub struct Source {
     sound: bool
 }
 
+// What the host can do. An omitted report permits everything, for naming
+// formats before a backend exists; an empty one permits nothing. Operations
+// are the host's own converters: markup, document, ocr, transcribe, archive,
+// mesh, trace and pdf.
 @derive(std.Json)
-pub struct Capabilities {
-    encoders: Option<Vec<str>> = .None
+pub struct Query {
+    media: Option<media.coding.Capabilities> = .None
+    operations: Option<Vec<str>> = .None
     sources: Vec<Source> = Vec.new()
 }
 
-priv fn Capabilities.has(inputs: Capabilities, encoder: str) -> bool {
-    if encoder == "" { return false }
-    if inputs.encoders is .Some(installed) { return installed.contains(encoder) }
+priv fn Query.runs(query: Query, operation: str) -> bool {
+    if operation == "" { return true }
+    if query.operations is .Some(list) { return list.contains(operation) }
     true
 }
 
 /// The catalog and the planner share the stream-dependent choice of work.
-/// Clip containers also accept a still or a waveform supplied by the host.
+/// Clip containers also accept a still or a waveform drawn by the backend.
 @derive(Copy, Eq)
 priv enum Route {
     Image
@@ -99,7 +111,7 @@ priv struct Streams {
 }
 
 priv fn resolve(destination: Destination, streams: Streams) -> Route {
-    if destination.route == .Image && streams.moving && destination.motion != "" { return .Animation }
+    if destination.route == .Image && streams.moving && destination.motion { return .Animation }
     if destination.route == .Text && (streams.moving || streams.sound) { return .Transcribe }
     destination.route
 }
@@ -117,17 +129,74 @@ priv fn accepts(destination: Destination, route: Route, source: Source) -> bool 
     }
 }
 
-priv fn encoder_for(destination: Destination, variant: Encoding, route: Route) -> view str from { destination, variant } {
-    if route == .Animation { destination.motion } else { variant.encoder }
+// A movie made from a still or from sound needs pictures the backend draws.
+priv fn picture_for(kind: Kind) -> media.coding.Picture {
+    match kind {
+        .Video => .Stream
+        .Audio => .Waveform
+        _ => .Still
+    }
 }
 
-priv fn supports(destination: Destination, variant: Encoding, inputs: Capabilities) -> bool {
-    if inputs.sources.is_empty() { return inputs.has(variant.encoder) || inputs.has(destination.motion) }
-    for source in inputs.sources {
+// The host's own converter for a route and a source. Text has several:
+// markup is rewritten, documents are read, pictures are recognized and
+// recordings are transcribed.
+priv fn operation_for(route: Route, kind: Kind) -> str {
+    match route {
+        .Text => match kind {
+            .Markup => "markup"
+            .Image => "ocr"
+            _ => "document"
+        }
+        .Transcribe => "transcribe"
+        .Archive => "archive"
+        .Mesh => "mesh"
+        _ => ""
+    }
+}
+
+// Before any file is read, a text format needs a converter for one of its sources.
+priv fn runs_any(query: Query, destination: Destination) -> bool {
+    if destination.route != .Text { return query.runs(operation_for(destination.route, .Document)) }
+    for kind in destination.sources {
+        let route = if kind is .Audio | .Video { Route.Transcribe } else { Route.Text }
+        if query.runs(operation_for(route, kind)) { return true }
+    }
+    false
+}
+
+priv fn writable(destination: Destination, variant: Encoding, route: Route, picture: media.coding.Picture, sound: bool) -> bool needs { media.coding.Backend } {
+    let container = destination.container
+    match route {
+        .Image => variant.still && media.coding.Backend.writes(container, .Image, variant.video)
+        .Animation => media.coding.Backend.writes(container, .Video, variant.video)
+        .Video | .Clip => {
+            media.coding.Backend.draws(picture) && media.coding.Backend.writes(container, .Video, variant.video)
+                && (!sound || media.coding.Backend.writes(container, .Audio, variant.audio))
+        }
+        .Audio => media.coding.Backend.writes(container, .Audio, variant.audio)
+        .Subtitle => media.coding.Backend.writes(container, .Subtitle, variant.subtitle)
+        .Text | .Transcribe | .Archive | .Mesh => true
+    }
+}
+
+priv fn supports(destination: Destination, variant: Encoding, query: Query) -> bool needs { media.coding.Backend } {
+    if !query.runs(destination.assemble) { return false }
+    if query.sources.is_empty() {
+        if !runs_any(query, destination) { return false }
+        if destination.route == .Image {
+            return writable(destination, variant, .Image, .Stream, false)
+                || destination.motion && writable(destination, variant, .Animation, .Stream, false)
+        }
+        return writable(destination, variant, destination.route, .Stream, false)
+    }
+    for source in query.sources {
         let streams = Streams { moving: source.kind == .Video, sound: source.sound && (source.kind is .Video | .Audio) }
         let route = resolve(destination, streams)
-        if !accepts(destination, route, source) || !inputs.has(encoder_for(destination, variant, route)) { return false }
-        if output_kind(route) == .Video && source.sound && !inputs.has(variant.soundtrack) { return false }
+        if !accepts(destination, route, source) { return false }
+        if !query.runs(operation_for(route, source.kind)) { return false }
+        let sound = output_kind(route) == .Video && source.sound
+        if !writable(destination, variant, route, picture_for(source.kind), sound) { return false }
     }
     true
 }
@@ -135,19 +204,28 @@ priv fn supports(destination: Destination, variant: Encoding, inputs: Capabiliti
 priv fn describe(move entry: Destination) -> Format {
     Format {
         id: move entry.id, kind: output_kind(entry.route), encodings: move entry.encodings
-        setting: move entry.setting, motion: move entry.motion, muxer_args: move entry.muxer_args
+        setting: move entry.setting, motion: entry.motion
         suffixes: move entry.suffixes, aliases: move entry.aliases, sources: move entry.sources
     }
 }
 
-pub fn available(inputs: Capabilities) -> Vec<Format> {
+priv fn offered(query: Query) -> Vec<Format> needs { media.coding.Backend } {
     let choices: Vec<Format> = []
     for destination in move catalog() {
         let encodings = std.mem.take(mut destination.encodings)
         for variant in move encodings {
-            if supports(destination, variant, inputs) { destination.encodings.push(move variant) }
+            if supports(destination, variant, query) { destination.encodings.push(move variant) }
         }
         if !destination.encodings.is_empty() { choices.push(describe(move destination)) }
     }
     choices
+}
+
+/// The formats, and their encodings, that suit every listed source on the
+/// host described by the query.
+pub fn available(query: Query) -> Vec<Format> {
+    if query.media is .Some(capabilities) {
+        return provide { media.coding.Backend.Reported(capabilities) } { offered(query) }
+    }
+    provide { media.coding.Backend.Unrestricted } { offered(query) }
 }

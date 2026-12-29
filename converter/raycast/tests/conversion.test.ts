@@ -20,11 +20,13 @@ import { convert } from "../src/encode.ts";
 import { encodingFor, outputExtension, parseTarget, remember, settingsFor } from "../src/formats.ts";
 import { createEngine } from "../src/plan.ts";
 import { findTools, inspect } from "../src/probe.ts";
+import { executables } from "./installed.ts";
 
 const tools = await findTools();
+const { ffmpeg, ffprobe } = executables(tools);
 const engine = createEngine(
   await WebAssembly.compile(await readFile(new URL("../assets/convert.wasm", import.meta.url))),
-  tools.encoders,
+  tools.offer,
 );
 const planner = engine.plan;
 const directory = await mkdtemp(join(tmpdir(), "opencut test-"));
@@ -35,7 +37,7 @@ const signal = new AbortController().signal;
 const run = promisify(execFile);
 
 async function generate(...args: string[]) {
-  await run(tools.ffmpeg, ["-nostdin", "-v", "error", "-filter_threads", "1", ...args], { windowsHide: true });
+  await run(ffmpeg, ["-nostdin", "-v", "error", "-filter_threads", "1", ...args], { windowsHide: true });
 }
 
 before(async () => {
@@ -133,7 +135,7 @@ test("real media files preserve the requested stream encoding and filename", asy
     ["WAV", "wav", "pcm_s16le"],
     ["WAV 24-bit", "wav", "pcm_s24le"],
     ["WAV Float", "wav", "pcm_f32le"],
-    ["JFIF 90p", "jfif", "mjpeg"],
+    ["JFIF 90p", "jfif", "jpeg"],
   ]) {
     const target = options(name);
     if (!engine.supports(source, target)) {
@@ -156,10 +158,10 @@ test("format aliases, spaced file sizes and encoder settings come from the packa
   assert.equal(parseTarget(engine.catalog, "mp4 0.1 MB").maxBytes, 100000);
   const clip = await inspect(tools, movie);
   const mp4 = planner(clip, options("mp4 720p"));
-  assert.ok(mp4.video_args.includes("libx264"));
-  assert.ok(mp4.audio_args.includes("aac"));
+  assert.equal(mp4.job?.video?.codec, "h264");
+  assert.equal(mp4.job?.audio?.codec, "aac");
   const mute = await inspect(tools, silent);
-  assert.deepEqual(planner(mute, options("mp4")).audio_args, []);
+  assert.equal(planner(mute, options("mp4")).job?.audio, null);
   assert.throws(() => planner(mute, options("mp3")), /Cannot convert/);
 });
 
@@ -308,7 +310,7 @@ test("one GIF destination produces a resized still and a full-duration looping a
   const data = await readFile(animation);
   assert.ok(data.includes(Buffer.from("NETSCAPE2.0")));
   const { stdout } = await run(
-    tools.ffprobe,
+    ffprobe,
     ["-v", "error", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", animation],
     { windowsHide: true },
   );
@@ -689,7 +691,7 @@ test("video stills avoid a black intro, including when seeking in longer clips",
     const input = await inspect(tools, path);
     const result = await convert(tools, planner, input, options("png"), signal);
     const { stdout } = await run(
-      tools.ffmpeg,
+      ffmpeg,
       ["-v", "error", "-i", result.path, "-vf", "format=gray", "-f", "rawvideo", "pipe:1"],
       { windowsHide: true, encoding: "buffer" },
     );

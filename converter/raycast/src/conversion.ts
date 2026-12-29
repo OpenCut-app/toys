@@ -79,7 +79,7 @@ export function useConversion({ ffmpegFolder, engine, history, onHistory, onInva
         ? await findTools(ffmpegFolder, environment.assetsPath, cache)
         : localTools(environment.assetsPath, cache);
       signal.throwIfAborted();
-      const installed = createEngine(engine.wasm, tools.encoders);
+      const installed = createEngine(engine.wasm, tools.offer);
       const batch = await inspectFiles(
         tools,
         paths,
@@ -93,7 +93,7 @@ export function useConversion({ ffmpegFolder, engine, history, onHistory, onInva
       const files = batch.sources;
       if (
         !batch.rejected.length &&
-        tools.ffmpeg &&
+        tools.media &&
         !files.some((file) => file.motionPath && !paths.includes(file.motionPath))
       )
         setChecked({ paths, files, engine: installed });

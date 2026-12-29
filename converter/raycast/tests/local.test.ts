@@ -27,7 +27,7 @@ const directory = await mkdtemp(join(tmpdir(), "OpenCut local conversions-"));
 after(async () => rm(directory, { force: true, recursive: true }));
 const assets = resolve("assets");
 const tools = localTools(assets, join(directory, "cache"));
-const engine = createEngine(await WebAssembly.compile(await readFile(join(assets, "convert.wasm"))), tools.encoders);
+const engine = createEngine(await WebAssembly.compile(await readFile(join(assets, "convert.wasm"))), tools.offer);
 const signal = new AbortController().signal;
 function options(id: string) {
   const { format, suffix } = parseTarget(engine.catalog, id);

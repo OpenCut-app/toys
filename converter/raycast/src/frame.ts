@@ -1,9 +1,6 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import type { MediaBackend } from "./backend.ts";
 import type { Source } from "./formats.ts";
-import { localInput } from "./probe.ts";
 
-const execute = promisify(execFile);
 const width = 64;
 const pixels = width * 36;
 const samples = 96;
@@ -12,7 +9,7 @@ const samples = 96;
 // non-seekable animations all choose the exact frame that was scored.
 export type Frame = { index: number } | { seconds: number };
 
-function features(gray: Buffer) {
+function features(gray: Uint8Array) {
   let total = 0,
     squares = 0,
     edges = 0,
@@ -36,47 +33,27 @@ function features(gray: Buffer) {
   return { histogram, score, blank: mean < 12 || mean > 248 };
 }
 
-async function sample(ffmpeg: string, source: Source, signal: AbortSignal, stride: number, seconds?: number) {
-  signal.throwIfAborted();
-  const filters = stride > 1 ? ["select=not(mod(n\\," + stride + "))"] : [];
-  filters.push("scale=64:36:flags=area", "format=gray");
-  const count = seconds === undefined ? samples : 1;
-  const { stdout } = await execute(
-    ffmpeg,
-    [
-      "-hide_banner",
-      "-nostdin",
-      "-v",
-      "error",
-      "-filter_threads",
-      "1",
-      ...localInput,
-      ...(seconds === undefined ? [] : ["-ss", String(seconds)]),
-      "-i",
-      source.path,
-      "-map",
-      "0:" + source.picture!.index,
-      "-vf",
-      filters.join(","),
-      "-fps_mode",
-      "passthrough",
-      "-frames:v",
-      String(count),
-      "-threads:v",
-      "1",
-      "-f",
-      "rawvideo",
-      "pipe:1",
-    ],
-    { encoding: "buffer", signal, windowsHide: true, maxBuffer: pixels * samples + 4096 },
-  );
-  return Array.from({ length: Math.floor(stdout.length / pixels) }, (_, i) =>
-    features(stdout.subarray(i * pixels, (i + 1) * pixels)),
-  );
+async function sample(
+  media: MediaBackend<string>,
+  source: Source,
+  signal: AbortSignal,
+  stride: number,
+  seconds?: number,
+) {
+  const request = {
+    stream: source.picture!.index,
+    width,
+    height: pixels / width,
+    count: seconds === undefined ? samples : 1,
+    every: stride,
+    seek_ms: seconds === undefined ? 0 : Math.round(seconds * 1000),
+  };
+  const frames = await media.frames(source.path, request, signal);
+  return frames.map((gray) => features(gray));
 }
 
 export async function representativeFrame(
-  ffmpeg: string,
+  media: MediaBackend<string>,
   source: Source,
   signal: AbortSignal,
 ): Promise<Frame | undefined> {
@@ -85,7 +62,7 @@ export async function representativeFrame(
     // Seek into long recordings instead of decoding minutes or hours of video.
     for (const fraction of [0.5, 0.28, 0.72, 0.13, 0.87, 0.4, 0.6, 0.04, 0.96]) {
       const seconds = Math.round(source.durationMs * fraction) / 1000;
-      const [preview] = await sample(ffmpeg, source, signal, 1, seconds).catch(() => {
+      const [preview] = await sample(media, source, signal, 1, seconds).catch(() => {
         signal.throwIfAborted();
         return [];
       });
@@ -98,7 +75,7 @@ export async function representativeFrame(
     const frames = (source.durationMs * n) / (1000 * d);
     const stride =
       frames && (source.durationMs <= 20000 || source.reader) ? Math.max(1, Math.ceil(frames / samples)) : 4;
-    const previews = await sample(ffmpeg, source, signal, stride);
+    const previews = await sample(media, source, signal, stride);
     previews.forEach((preview, index) => candidates.push({ ...preview, frame: { index: index * stride } }));
   }
   // Favor the look that recurs through the clip over a single sharp flash.

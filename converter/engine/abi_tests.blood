@@ -1,6 +1,6 @@
 namespace opencut.convert
 
-test "catalog distinguishes an omitted codec list from an empty one and never truncates JSON" {
+test "catalog distinguishes an omitted report from an empty one and never truncates JSON" {
     let small = [42u8; 2]
     let needed = formats_bytes(b"{}", mut small)
     assert needed > small.len() && small[0] == 42 && small[1] == 42
@@ -8,11 +8,11 @@ test "catalog distinguishes an omitted codec list from an empty one and never tr
     let room = std.buf.slice_u8_mut(mut storage, 0, needed)
     assert formats_bytes(b"{}", mut room) == needed
     let formats: Vec<conversion.Format> = std.json.decode_bytes(room)?
-    assert formats.len() == conversion.available(conversion.Capabilities {}).len()
+    assert formats.len() == conversion.available(conversion.Query {}).len()
     assert formats[1].id == "jpg" && formats[1].suffixes[0].name == "jpeg"
     assert formats[2].id == "png" && formats[2].encodings[0].fixed_quality
 
-    assert formats_bytes(b"{\"encoders\":[]}", mut small) == 2
+    assert formats_bytes(b"{\"media\":{},\"operations\":[]}", mut small) == 2
     assert std.bytes.eq(small, b"[]")
     assert formats_bytes(b"{", mut small) == 0
 }

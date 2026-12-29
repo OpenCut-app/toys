@@ -1,43 +1,19 @@
 import { validExample, type Example } from "./preference.ts";
 import type { Dimensions, ImageReader } from "./images.ts";
+import type { Encoding, Format, Kind, Streams } from "../../host/engine.ts";
 
-type OutputKind = "image" | "audio" | "video" | "subtitle" | "document" | "archive" | "model";
-export type Kind = OutputKind | "markup";
+export type { Encoding, Format, Kind } from "../../host/engine.ts";
 
-export interface Source {
+// Codecs are named in media vocabulary, as the backend reports them.
+export interface Source extends Streams {
   path: string;
-  kind: Kind;
-  durationMs: number;
   size?: number;
   codec?: string;
   contentId?: string;
   motionPath?: string;
   reader?: ImageReader;
   pages?: Dimensions[];
-  picture?: { index: number; width: number; height: number; fps: [number, number] };
-  subtitle?: { index: number };
-  sound?: { index: number; channels: number; sampleRate: number; codec?: string };
-}
-
-export interface Encoding {
-  codec: string;
-  label: string;
-  names: string[];
-  shortcuts: string[];
-  encoder: string;
-  soundtrack: string;
-  fixed_quality: boolean;
-  size_limit: boolean;
-}
-
-export interface Format {
-  id: string;
-  kind: OutputKind;
-  encodings: Encoding[];
-  setting: string;
-  motion: string;
-  suffixes: { name: string; equivalent: boolean }[];
-  aliases: string[];
+  sound?: Streams["sound"] & { codec?: string };
 }
 
 export interface Destination {

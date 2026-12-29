@@ -7,7 +7,7 @@ Package {
             name: "foundation"
             source: .Git {
                 url: "https://github.com/OpenCut-app/core.git"
-                rev: "12cdf9155279b78654f93c5ea2cd2262e313c848"
+                rev: "513db933e8cd3ce8d9295b464e0162865940649c"
                 path: "foundation"
             }
         }
@@ -15,7 +15,7 @@ Package {
             name: "media"
             source: .Git {
                 url: "https://github.com/OpenCut-app/core.git"
-                rev: "12cdf9155279b78654f93c5ea2cd2262e313c848"
+                rev: "513db933e8cd3ce8d9295b464e0162865940649c"
                 path: "media"
             }
         }

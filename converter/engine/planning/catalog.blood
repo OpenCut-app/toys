@@ -1,12 +1,16 @@
 namespace conversion
 
+// `container` and the encodings' codecs are what the media backend writes.
+// `assemble` names a host operation that finishes the file: a PDF from JPEG
+// pages, or an SVG traced from PNG pixels.
 priv struct Destination {
     id: str
     route: Route
+    container: str = ""
     encodings: Vec<Encoding>
     setting: str = ""
-    motion: str = ""
-    muxer_args: Vec<str> = Vec.new()
+    motion: bool = false
+    assemble: str = ""
     suffixes: Vec<Suffix> = Vec.new()
     aliases: Vec<str> = Vec.new()
     // Document writers accept different inputs. Markup has no pages to rasterize.
@@ -17,203 +21,229 @@ priv fn equivalent(move name: str) -> Suffix {
     Suffix { name: move name, equivalent: true }
 }
 
-priv fn fixed(move encoder: str) -> Encoding {
-    Encoding { encoder: move encoder, fixed_quality: true }
+priv fn picture(move codec: str) -> Encoding {
+    Encoding { video: move codec, fixed_quality: true }
+}
+
+priv fn sound(move codec: str) -> Encoding {
+    Encoding { audio: move codec, fixed_quality: true }
+}
+
+priv fn cues(move codec: str) -> Encoding {
+    Encoding { subtitle: move codec, fixed_quality: true }
+}
+
+priv fn local() -> Encoding {
+    Encoding { fixed_quality: true }
+}
+
+// Some soundtrack codecs only take broadcast sample rates.
+priv fn rate_for(soundtrack: str) -> u32 {
+    if soundtrack == "ac3" || soundtrack == "eac3" || soundtrack == "mp2" || soundtrack == "wmav2" { 48000 } else { 0 }
 }
 
 priv fn h264(move soundtrack: str, size_limit: bool) -> Encoding {
-    Encoding {
-        codec: "h264", label: "H.264", names: ["avc"], encoder: "libx264"
-        soundtrack: move soundtrack, size_limit, args: ["-preset", "veryfast"]
-    }
+    let sample_rate = rate_for(soundtrack)
+    Encoding { codec: "h264", label: "H.264", names: ["avc"], video: "h264", audio: move soundtrack, sample_rate, size_limit }
+}
+
+priv fn film(move video: str, move soundtrack: str) -> Encoding {
+    let sample_rate = rate_for(soundtrack)
+    Encoding { video: move video, audio: move soundtrack, sample_rate }
 }
 
 priv fn catalog() -> Vec<Destination> {
     [
         Destination {
-            id: "webp", route: .Image, motion: "libwebp_anim"
-            encodings: [Encoding { codec: "webp", encoder: "libwebp", size_limit: true }]
+            id: "webp", route: .Image, container: "webp", motion: true
+            encodings: [Encoding { codec: "webp", video: "webp", size_limit: true }]
         },
         Destination {
-            id: "jpg", route: .Image, suffixes: [equivalent("jpeg"), equivalent("jpe"), Suffix { name: "jfif" }]
-            encodings: [Encoding { codec: "mjpeg", encoder: "mjpeg", size_limit: true }]
+            id: "jpg", route: .Image, container: "jpeg", suffixes: [equivalent("jpeg"), equivalent("jpe"), Suffix { name: "jfif" }]
+            encodings: [Encoding { codec: "jpeg", video: "jpeg", size_limit: true }]
         },
         Destination {
-            id: "png", route: .Image
-            encodings: [Encoding { codec: "png", encoder: "png", size_limit: true, fixed_quality: true }]
+            id: "png", route: .Image, container: "png"
+            encodings: [Encoding { codec: "png", video: "png", size_limit: true, fixed_quality: true }]
         },
         Destination {
-            id: "avif", route: .Image, motion: "libaom-av1"
-            encodings: [Encoding { codec: "av1", encoder: "libaom-av1", size_limit: true }]
+            id: "avif", route: .Image, container: "avif", motion: true
+            encodings: [Encoding { codec: "av1", video: "av1", size_limit: true }]
         },
         Destination {
-            id: "gif", route: .Image, motion: "gif"
-            encodings: [Encoding { codec: "gif", encoder: "gif", size_limit: true, fixed_quality: true }]
+            id: "gif", route: .Image, container: "gif", motion: true
+            encodings: [Encoding { codec: "gif", video: "gif", size_limit: true, fixed_quality: true }]
         },
         Destination {
-            id: "apng", route: .Image, motion: "apng"
-            // FFmpeg falls back to ordinary PNG when given just one frame.
-            encodings: [Encoding { codec: "apng", encoder: "", size_limit: true, fixed_quality: true }]
+            id: "apng", route: .Image, container: "apng", motion: true
+            // A single frame would be an ordinary PNG.
+            encodings: [Encoding { codec: "apng", video: "apng", still: false, size_limit: true, fixed_quality: true }]
         },
         Destination {
-            id: "tiff", route: .Image, suffixes: [equivalent("tif")]
-            encodings: [Encoding { encoder: "tiff", size_limit: true, fixed_quality: true }]
+            id: "tiff", route: .Image, container: "tiff", suffixes: [equivalent("tif")]
+            encodings: [Encoding { video: "tiff", size_limit: true, fixed_quality: true }]
         },
-        Destination { id: "bmp", route: .Image, encodings: [Encoding { encoder: "bmp", size_limit: true, fixed_quality: true }] },
-        Destination { id: "ico", route: .Image, encodings: [fixed("png")] },
-        Destination { id: "jxl", route: .Image, aliases: ["jpeg xl"], encodings: [Encoding { encoder: "libjxl", size_limit: true }] },
-        Destination { id: "jp2", route: .Image, aliases: ["jpeg 2000", "jpeg2000"], encodings: [fixed("jpeg2000")] },
-        Destination { id: "tga", route: .Image, encodings: [fixed("targa")] },
-        Destination { id: "qoi", route: .Image, encodings: [fixed("qoi")] },
-        Destination { id: "exr", route: .Image, encodings: [fixed("exr")] },
-        Destination { id: "hdr", route: .Image, encodings: [fixed("hdr")] },
-        Destination { id: "dpx", route: .Image, encodings: [fixed("dpx")] },
-        Destination { id: "ppm", route: .Image, encodings: [fixed("ppm")] },
-        Destination { id: "pgm", route: .Image, encodings: [fixed("pgm")] },
-        Destination { id: "pbm", route: .Image, encodings: [fixed("pbm")] },
-        Destination { id: "pam", route: .Image, encodings: [fixed("pam")] },
-        Destination { id: "pcx", route: .Image, encodings: [fixed("pcx")] },
-        Destination { id: "sgi", route: .Image, encodings: [fixed("sgi")] },
-        Destination { id: "pfm", route: .Image, encodings: [fixed("pfm")] },
-        Destination { id: "jls", route: .Image, encodings: [fixed("jpegls")] },
-        Destination { id: "xbm", route: .Image, encodings: [fixed("xbm")] },
-        Destination { id: "pdf", route: .Image, encodings: [Encoding { encoder: "mjpeg", size_limit: true }] },
-        Destination { id: "svg", route: .Image, encodings: [fixed("png")] },
-        Destination { id: "psd", route: .Image, encodings: [fixed("rawvideo")] },
-        Destination { id: "heic", route: .Image, encodings: [Encoding { codec: "hevc", encoder: "libx265", size_limit: true }] },
+        Destination { id: "bmp", route: .Image, container: "bmp", encodings: [Encoding { video: "bmp", size_limit: true, fixed_quality: true }] },
+        Destination { id: "ico", route: .Image, container: "ico", encodings: [picture("png")] },
         Destination {
-            id: "mp4", route: .Clip, suffixes: [Suffix { name: "m4v" }], setting: "Video codec"
-            muxer_args: ["-movflags", "+faststart", "-f", "mp4"]
+            id: "jxl", route: .Image, container: "jxl", aliases: ["jpeg xl"]
+            encodings: [Encoding { video: "jpegxl", size_limit: true }]
+        },
+        Destination { id: "jp2", route: .Image, container: "jp2", aliases: ["jpeg 2000", "jpeg2000"], encodings: [picture("jpeg2000")] },
+        Destination { id: "tga", route: .Image, container: "tga", encodings: [picture("targa")] },
+        Destination { id: "qoi", route: .Image, container: "qoi", encodings: [picture("qoi")] },
+        Destination { id: "exr", route: .Image, container: "exr", encodings: [picture("exr")] },
+        Destination { id: "hdr", route: .Image, container: "hdr", encodings: [picture("hdr")] },
+        Destination { id: "dpx", route: .Image, container: "dpx", encodings: [picture("dpx")] },
+        Destination { id: "ppm", route: .Image, container: "ppm", encodings: [picture("ppm")] },
+        Destination { id: "pgm", route: .Image, container: "pgm", encodings: [picture("pgm")] },
+        Destination { id: "pbm", route: .Image, container: "pbm", encodings: [picture("pbm")] },
+        Destination { id: "pam", route: .Image, container: "pam", encodings: [picture("pam")] },
+        Destination { id: "pcx", route: .Image, container: "pcx", encodings: [picture("pcx")] },
+        Destination { id: "sgi", route: .Image, container: "sgi", encodings: [picture("sgi")] },
+        Destination { id: "pfm", route: .Image, container: "pfm", encodings: [picture("pfm")] },
+        Destination { id: "jls", route: .Image, container: "jls", encodings: [picture("jpegls")] },
+        Destination { id: "xbm", route: .Image, container: "xbm", encodings: [picture("xbm")] },
+        Destination {
+            id: "pdf", route: .Image, container: "jpeg", assemble: "pdf"
+            encodings: [Encoding { video: "jpeg", size_limit: true }]
+        },
+        Destination { id: "svg", route: .Image, container: "png", assemble: "trace", encodings: [picture("png")] },
+        Destination { id: "psd", route: .Image, container: "psd", encodings: [picture("rgba")] },
+        Destination {
+            id: "heic", route: .Image, container: "heif"
+            encodings: [Encoding { codec: "hevc", video: "hevc", size_limit: true }]
+        },
+        Destination {
+            id: "mp4", route: .Clip, container: "mp4", suffixes: [Suffix { name: "m4v" }], setting: "Video codec"
             encodings: [
                 h264("aac", true),
-                Encoding {
-                    codec: "hevc", label: "HEVC", shortcuts: ["hevc", "h265", "h.265"], encoder: "libx265", soundtrack: "aac"
-                    args: ["-preset", "fast", "-x265-params", "pools=none:frame-threads=1:log-level=error", "-tag:v", "hvc1"]
-                },
-                Encoding { codec: "av1", label: "AV1", shortcuts: ["av1"], encoder: "libaom-av1", soundtrack: "aac", args: ["-cpu-used", "7"] },
+                Encoding { codec: "hevc", label: "HEVC", shortcuts: ["hevc", "h265", "h.265"], video: "hevc", audio: "aac" },
+                Encoding { codec: "av1", label: "AV1", shortcuts: ["av1"], video: "av1", audio: "aac" },
             ]
         },
         Destination {
-            id: "mov", route: .Clip, suffixes: [equivalent("qt")], setting: "Video codec"
-            muxer_args: ["-movflags", "+faststart"]
+            id: "mov", route: .Clip, container: "mov", suffixes: [equivalent("qt")], setting: "Video codec"
             encodings: [
                 h264("aac", true),
                 Encoding {
-                    codec: "prores", label: "ProRes", shortcuts: ["prores"], encoder: "prores_ks", soundtrack: "pcm_s16le"
+                    codec: "prores", label: "ProRes", shortcuts: ["prores"], video: "prores", audio: "pcm_s16le"
                     // ProRes 422 HQ has a fixed profile and a 16-bit PCM soundtrack.
                     fixed_quality: true, video_centibits: 350, sample_bits: 16
-                    args: ["-profile:v", "3", "-pix_fmt", "yuv422p10le"]
                 },
             ]
         },
         Destination {
-            id: "webm", route: .Clip
-            encodings: [Encoding { codec: "vp9", encoder: "libvpx-vp9", soundtrack: "libopus", size_limit: true, args: ["-cpu-used", "4", "-row-mt", "1"] }]
+            id: "webm", route: .Clip, container: "webm"
+            encodings: [Encoding { codec: "vp9", video: "vp9", audio: "opus", size_limit: true }]
         },
-        Destination { id: "mkv", route: .Clip, encodings: [h264("aac", true)] },
-        Destination { id: "avi", route: .Video, encodings: [Encoding { encoder: "mpeg4", soundtrack: "libmp3lame", size_limit: true }] },
+        Destination { id: "mkv", route: .Clip, container: "mkv", encodings: [h264("aac", true)] },
         Destination {
-            id: "mpeg", route: .Video, suffixes: [equivalent("mpg")]
-            encodings: [Encoding { encoder: "mpeg2video", soundtrack: "mp2", args: ["-r", "30"] }]
+            id: "avi", route: .Video, container: "avi"
+            encodings: [Encoding { video: "mpeg4", audio: "mp3", size_limit: true }]
         },
-        Destination { id: "ts", route: .Video, encodings: [h264("aac", false)] },
         Destination {
-            id: "m2ts", route: .Video, suffixes: [equivalent("mts")], encodings: [h264("ac3", false)]
-            muxer_args: ["-mpegts_m2ts_mode", "1"]
+            id: "mpeg", route: .Video, container: "mpeg", suffixes: [equivalent("mpg")]
+            // MPEG-2 video only takes standard frame rates.
+            encodings: [Encoding { frame_rate: 30, ..film("mpeg2", "mp2") }]
         },
-        Destination { id: "flv", route: .Video, encodings: [h264("aac", false)] },
-        Destination { id: "3gp", route: .Video, encodings: [h264("aac", false)] },
-        Destination { id: "3g2", route: .Video, encodings: [h264("aac", false)] },
-        Destination { id: "ogv", route: .Video, encodings: [Encoding { encoder: "libtheora", soundtrack: "libvorbis" }] },
-        Destination { id: "vob", route: .Video, encodings: [Encoding { encoder: "mpeg2video", soundtrack: "ac3", args: ["-r", "30"] }] },
+        Destination { id: "ts", route: .Video, container: "ts", encodings: [h264("aac", false)] },
         Destination {
-            id: "asf", route: .Video, suffixes: [Suffix { name: "wmv" }]
-            encodings: [Encoding { encoder: "wmv2", soundtrack: "wmav2" }]
+            id: "m2ts", route: .Video, container: "m2ts", suffixes: [equivalent("mts")], encodings: [h264("ac3", false)]
         },
-        Destination { id: "f4v", route: .Video, encodings: [h264("aac", false)] },
-        Destination { id: "mp3", route: .Audio, encodings: [Encoding { codec: "mp3", encoder: "libmp3lame", size_limit: true }] },
+        Destination { id: "flv", route: .Video, container: "flv", encodings: [h264("aac", false)] },
+        Destination { id: "3gp", route: .Video, container: "3gp", encodings: [h264("aac", false)] },
+        Destination { id: "3g2", route: .Video, container: "3g2", encodings: [h264("aac", false)] },
+        Destination { id: "ogv", route: .Video, container: "ogv", encodings: [film("theora", "vorbis")] },
+        Destination { id: "vob", route: .Video, container: "vob", encodings: [Encoding { frame_rate: 30, ..film("mpeg2", "ac3") }] },
         Destination {
-            id: "wav", route: .Audio, suffixes: [equivalent("wave")], setting: "Sample format"
+            id: "asf", route: .Video, container: "asf", suffixes: [Suffix { name: "wmv" }]
+            encodings: [film("wmv2", "wmav2")]
+        },
+        Destination { id: "f4v", route: .Video, container: "f4v", encodings: [h264("aac", false)] },
+        Destination { id: "mp3", route: .Audio, container: "mp3", encodings: [Encoding { codec: "mp3", audio: "mp3", size_limit: true }] },
+        Destination {
+            id: "wav", route: .Audio, container: "wav", suffixes: [equivalent("wave")], setting: "Sample format"
             encodings: [
                 Encoding {
                     codec: "pcm_s16le", label: "16-bit integer", names: ["16-bit", "16 bit", "s16"]
-                    encoder: "pcm_s16le", fixed_quality: true, sample_bits: 16
+                    audio: "pcm_s16le", fixed_quality: true, sample_bits: 16
                 },
                 Encoding {
                     codec: "pcm_s24le", label: "24-bit integer", names: ["24-bit", "24 bit", "s24"], shortcuts: ["wav24"]
-                    encoder: "pcm_s24le", fixed_quality: true, sample_bits: 24
+                    audio: "pcm_s24le", fixed_quality: true, sample_bits: 24
                 },
                 Encoding {
                     codec: "pcm_f32le", label: "32-bit float", names: ["float", "32 bit float", "f32"], shortcuts: ["wav32"]
-                    encoder: "pcm_f32le", fixed_quality: true, sample_bits: 32
+                    audio: "pcm_f32le", fixed_quality: true, sample_bits: 32
                 },
             ]
         },
         Destination {
-            id: "m4a", route: .Audio, suffixes: [Suffix { name: "m4b" }, Suffix { name: "m4r" }], setting: "Audio codec"
-            muxer_args: ["-f", "ipod"]
+            id: "m4a", route: .Audio, container: "m4a", suffixes: [Suffix { name: "m4b" }, Suffix { name: "m4r" }], setting: "Audio codec"
             encodings: [
-                Encoding { codec: "aac", label: "AAC", encoder: "aac", size_limit: true },
-                Encoding { codec: "alac", label: "ALAC", shortcuts: ["alac"], encoder: "alac", fixed_quality: true },
+                Encoding { codec: "aac", label: "AAC", audio: "aac", size_limit: true },
+                Encoding { codec: "alac", label: "ALAC", shortcuts: ["alac"], audio: "alac", fixed_quality: true },
             ]
         },
-        Destination { id: "flac", route: .Audio, encodings: [fixed("flac")] },
+        Destination { id: "flac", route: .Audio, container: "flac", encodings: [sound("flac")] },
         Destination {
-            id: "aac", route: .Audio, suffixes: [equivalent("adts")]
-            encodings: [Encoding { codec: "aac", encoder: "aac", size_limit: true }]
+            id: "aac", route: .Audio, container: "aac", suffixes: [equivalent("adts")]
+            encodings: [Encoding { codec: "aac", audio: "aac", size_limit: true }]
         },
         Destination {
-            id: "ogg", route: .Audio, suffixes: [Suffix { name: "oga" }]
-            encodings: [Encoding { codec: "vorbis", encoder: "libvorbis", size_limit: true }]
+            id: "ogg", route: .Audio, container: "ogg", suffixes: [Suffix { name: "oga" }]
+            encodings: [Encoding { codec: "vorbis", audio: "vorbis", size_limit: true }]
         },
-        Destination { id: "opus", route: .Audio, encodings: [Encoding { codec: "opus", encoder: "libopus", size_limit: true }] },
+        Destination { id: "opus", route: .Audio, container: "opus", encodings: [Encoding { codec: "opus", audio: "opus", size_limit: true }] },
         Destination {
-            id: "aiff", route: .Audio, suffixes: [equivalent("aif")]
-            encodings: [Encoding { encoder: "pcm_s16be", fixed_quality: true, sample_bits: 16 }]
+            id: "aiff", route: .Audio, container: "aiff", suffixes: [equivalent("aif")]
+            encodings: [Encoding { audio: "pcm_s16be", fixed_quality: true, sample_bits: 16 }]
         },
-        Destination { id: "wma", route: .Audio, encodings: [Encoding { encoder: "wmav2" }] },
-        Destination { id: "caf", route: .Audio, encodings: [Encoding { encoder: "pcm_s16le", fixed_quality: true, sample_bits: 16 }] },
-        Destination { id: "ac3", route: .Audio, encodings: [Encoding { encoder: "ac3" }] },
-        Destination { id: "eac3", route: .Audio, suffixes: [equivalent("ec3")], encodings: [Encoding { encoder: "eac3" }] },
-        Destination { id: "wv", route: .Audio, aliases: ["wavpack"], encodings: [fixed("wavpack")] },
-        Destination { id: "mp2", route: .Audio, encodings: [Encoding { encoder: "mp2" }] },
+        Destination { id: "wma", route: .Audio, container: "wma", encodings: [Encoding { audio: "wmav2", sample_rate: 48000 }] },
+        Destination { id: "caf", route: .Audio, container: "caf", encodings: [Encoding { audio: "pcm_s16le", fixed_quality: true, sample_bits: 16 }] },
+        Destination { id: "ac3", route: .Audio, container: "ac3", encodings: [Encoding { audio: "ac3", sample_rate: 48000 }] },
         Destination {
-            id: "amr", route: .Audio
-            encodings: [Encoding { encoder: "libopencore_amrnb", fixed_quality: true, audio_bps: 12200, args: ["-ar", "8000", "-ac", "1"] }]
+            id: "eac3", route: .Audio, container: "eac3", suffixes: [equivalent("ec3")]
+            encodings: [Encoding { audio: "eac3", sample_rate: 48000 }]
+        },
+        Destination { id: "wv", route: .Audio, container: "wv", aliases: ["wavpack"], encodings: [sound("wavpack")] },
+        Destination { id: "mp2", route: .Audio, container: "mp2", encodings: [Encoding { audio: "mp2", sample_rate: 48000 }] },
+        Destination {
+            id: "amr", route: .Audio, container: "amr"
+            // AMR narrowband is defined for mono speech at 8 kHz.
+            encodings: [Encoding { audio: "amr_nb", fixed_quality: true, audio_bps: 12200, sample_rate: 8000, channels: 1 }]
         },
         Destination {
-            id: "au", route: .Audio, suffixes: [equivalent("snd")]
-            encodings: [Encoding { encoder: "pcm_s16be", fixed_quality: true, sample_bits: 16 }]
+            id: "au", route: .Audio, container: "au", suffixes: [equivalent("snd")]
+            encodings: [Encoding { audio: "pcm_s16be", fixed_quality: true, sample_bits: 16 }]
         },
-        Destination { id: "mka", route: .Audio, encodings: [fixed("flac")] },
-        Destination { id: "tta", route: .Audio, encodings: [fixed("tta")] },
-        Destination { id: "w64", route: .Audio, encodings: [Encoding { encoder: "pcm_s24le", fixed_quality: true, sample_bits: 24 }] },
+        Destination { id: "mka", route: .Audio, container: "mka", encodings: [sound("flac")] },
+        Destination { id: "tta", route: .Audio, container: "tta", encodings: [sound("tta")] },
+        Destination { id: "w64", route: .Audio, container: "w64", encodings: [Encoding { audio: "pcm_s24le", fixed_quality: true, sample_bits: 24 }] },
         Destination {
-            id: "dts", route: .Audio
-            encodings: [Encoding {
-                encoder: "dca", fixed_quality: true, audio_bps: 768000
-                args: ["-strict", "-2", "-ar", "48000", "-ac", "2"]
-            }]
+            id: "dts", route: .Audio, container: "dts"
+            encodings: [Encoding { audio: "dts", fixed_quality: true, audio_bps: 768000, sample_rate: 48000, channels: 2 }]
         },
-        Destination { id: "srt", route: .Subtitle, aliases: ["subrip"], encodings: [fixed("srt")] },
-        Destination { id: "vtt", route: .Subtitle, aliases: ["webvtt"], encodings: [fixed("webvtt")] },
-        Destination { id: "ass", route: .Subtitle, encodings: [Encoding { codec: "ass", encoder: "ass", fixed_quality: true }] },
-        Destination { id: "ttml", route: .Subtitle, suffixes: [equivalent("dfxp")], encodings: [fixed("ttml")] },
-        Destination { id: "lrc", route: .Subtitle, encodings: [fixed("subrip")] },
-        // The host advertises these local workers separately from FFmpeg.
-        Destination { id: "docx", route: .Text, encodings: [fixed("text")], sources: [.Document] },
+        Destination { id: "srt", route: .Subtitle, container: "srt", aliases: ["subrip"], encodings: [cues("subrip")] },
+        Destination { id: "vtt", route: .Subtitle, container: "vtt", aliases: ["webvtt"], encodings: [cues("webvtt")] },
+        Destination { id: "ass", route: .Subtitle, container: "ass", encodings: [Encoding { codec: "ass", subtitle: "ass", fixed_quality: true }] },
+        Destination { id: "ttml", route: .Subtitle, container: "ttml", suffixes: [equivalent("dfxp")], encodings: [cues("ttml")] },
+        Destination { id: "lrc", route: .Subtitle, container: "lrc", encodings: [cues("subrip")] },
+        // The host runs these itself, without the media backend.
+        Destination { id: "docx", route: .Text, encodings: [local()], sources: [.Document] },
         Destination {
-            id: "txt", route: .Text, aliases: ["text", "plain text"], encodings: [fixed("text")]
+            id: "txt", route: .Text, aliases: ["text", "plain text"], encodings: [local()]
             sources: [.Document, .Markup, .Image, .Audio, .Video]
         },
-        Destination { id: "html", route: .Text, suffixes: [equivalent("htm")], encodings: [fixed("text")], sources: [.Markup] },
-        Destination { id: "md", route: .Text, aliases: ["markdown"], encodings: [fixed("text")], sources: [.Markup] },
-        Destination { id: "zip", route: .Archive, encodings: [fixed("archive")] },
-        Destination { id: "glb", route: .Mesh, encodings: [fixed("mesh")] },
-        Destination { id: "obj", route: .Mesh, encodings: [fixed("mesh")] },
-        Destination { id: "stl", route: .Mesh, encodings: [fixed("mesh")] },
-        Destination { id: "fbx", route: .Mesh, encodings: [fixed("mesh")] },
-        Destination { id: "usdz", route: .Mesh, encodings: [fixed("mesh")] },
+        Destination { id: "html", route: .Text, suffixes: [equivalent("htm")], encodings: [local()], sources: [.Markup] },
+        Destination { id: "md", route: .Text, aliases: ["markdown"], encodings: [local()], sources: [.Markup] },
+        Destination { id: "zip", route: .Archive, encodings: [local()] },
+        Destination { id: "glb", route: .Mesh, encodings: [local()] },
+        Destination { id: "obj", route: .Mesh, encodings: [local()] },
+        Destination { id: "stl", route: .Mesh, encodings: [local()] },
+        Destination { id: "fbx", route: .Mesh, encodings: [local()] },
+        Destination { id: "usdz", route: .Mesh, encodings: [local()] },
     ]
 }
 

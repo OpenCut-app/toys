@@ -1,10 +1,10 @@
 namespace opencut.convert
 
-/// An omitted encoder list permits all codecs. An empty list means no codecs.
-/// The returned formats work for every supplied stream combination.
+/// An omitted media report or operation list permits everything; an empty
+/// one permits nothing. The returned formats suit every supplied source.
 @export("oc_convert_formats")
 pub fn formats_bytes(request: [u8], mut output: [u8]) -> u64 {
-    let inputs: conversion.Capabilities = try { std.json.decode_bytes(request)? } catch {
+    let inputs: conversion.Query = try { std.json.decode_bytes(request)? } catch {
         std.json.Bad { .. } => return 0
     }
     foundation.buffer.write(mut output, std.json.encode(conversion.available(inputs)))

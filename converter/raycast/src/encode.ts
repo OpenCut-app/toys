@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { copyFile, link, mkdir, mkdtemp, rm, rmdir, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -14,12 +13,13 @@ import {
   type Source,
 } from "./formats.ts";
 import { canReuseSource, type Plan, type Planner } from "./plan.ts";
+import { job as mediaJob, video, type Job } from "./backend.ts";
 import { imageTask, runWorker, type PdfPart } from "./images.ts";
 import { repackZip } from "./archive.ts";
 import { transcript } from "./speech.ts";
 import type { DownloadProgress } from "./downloads.ts";
 import { intermediate, wrapImage } from "./image-container.ts";
-import { inspect, localInput, nativeOcr, type Tools } from "./probe.ts";
+import { inspect, MissingTools, nativeOcr, type Tools } from "./probe.ts";
 
 export interface Output {
   path: string;
@@ -58,106 +58,24 @@ async function publish(staged: string, directory: string, name: string, extensio
   }
 }
 
-function argumentsFor(source: Source, plan: Plan, file: string, pass: 0 | 1 | 2, frame?: Frame) {
-  const args = [
-    "-hide_banner",
-    "-nostdin",
-    "-v",
-    "error",
-    "-xerror",
-    "-n",
-    "-progress",
-    "pipe:1",
-    "-nostats",
-    "-filter_threads",
-    "1",
-    ...localInput,
-    ...(frame && "seconds" in frame ? ["-ss", String(frame.seconds)] : []),
-    "-i",
-    source.path,
-    "-map_metadata",
-    "-1",
-    "-map_chapters",
-    "-1",
-  ];
-  if (plan.subtitle_args.length) args.push("-map", `0:${source.subtitle!.index}`, ...plan.subtitle_args);
-  if (plan.video_args.length && !source.picture && source.sound) {
-    args.push(
-      "-filter_complex_threads",
-      "1",
-      "-filter_complex",
-      `[0:${source.sound.index}]showwaves=s=${plan.width}x${plan.height}:mode=cline:rate=30:colors=0x9b8cff|0x46dce7:scale=sqrt:draw=full,setsar=1[v]`,
-      "-map",
-      "[v]",
-      ...plan.video_args,
-      "-threads:v",
-      "1",
-    );
-  } else if (plan.video_args.length) {
-    const filters = [];
-    if (frame && "index" in frame) filters.push(`select=eq(n\\,${frame.index})`);
-    if (plan.fps_limit) filters.push(`fps=${plan.fps_limit}`);
-    filters.push(`scale=${plan.width}:${plan.height}:flags=lanczos`, "setsar=1");
-    if (plan.animation && plan.video_args.includes("gif")) {
-      // A per-frame palette keeps memory bounded even for long recordings.
-      filters.push(
-        "split[pixels][colors];[colors]palettegen=stats_mode=single[pal];[pixels][pal]paletteuse=new=1:dither=bayer:bayer_scale=3",
-      );
-    }
-    if ((source.kind === "image" || source.kind === "document") && !plan.video_args.includes("-frames:v")) {
-      filters.push("tpad=stop_mode=clone:stop_duration=5", "fps=30", "trim=duration=5");
-    }
-    // Chroma subsampling would round odd-sized HEIC photos to even dimensions.
-    const videoArgs =
-      plan.video_args.includes("hvc1") && (plan.width % 2 || plan.height % 2)
-        ? plan.video_args.map((arg) => (arg === "yuv420p" ? "yuv444p" : arg))
-        : plan.video_args;
-    args.push("-map", `0:${source.picture!.index}`, ...videoArgs, "-threads:v", "1", "-vf", filters.join(","));
-  }
-  if (pass) args.push("-pass", String(pass), "-passlogfile", join(dirname(file), "stats"));
-  if (pass === 1) return [...args, "-an", "-f", "null", "-"];
-  if (plan.audio_args.length) args.push("-map", `0:${source.sound!.index}`, ...plan.audio_args);
-  return [...args, file];
+function requireMedia(tools: Tools) {
+  if (!tools.media) throw new MissingTools();
+  return tools.media;
 }
 
-async function encode(executable: string, args: string[], signal: AbortSignal, elapsed?: (ms: number) => void) {
-  signal.throwIfAborted();
-  const child = spawn(executable, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-  const cancel = () => child.kill();
-  signal.addEventListener("abort", cancel, { once: true });
-  let errorText = "";
-  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
-    errorText = (errorText + chunk).slice(-4096);
-  });
-  let partial = "";
-  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-    const lines = (partial + chunk).split("\n");
-    partial = lines.pop()!;
-    for (const line of lines) {
-      const match = /^out_time_us=(\d+)/.exec(line);
-      if (match) elapsed?.(Number(match[1]) / 1000);
-    }
-  });
-  try {
-    const code = await new Promise<number | null>((resolve, reject) => {
-      child.once("error", reject);
-      child.once("close", resolve);
-    });
-    signal.throwIfAborted();
-    if (code !== 0) throw new Error(errorText.trim() || `FFmpeg stopped with code ${code}.`);
-  } finally {
-    signal.removeEventListener("abort", cancel);
-  }
+// A still from a movie is the chosen frame, by number or by its time.
+function at(job: Job, frame?: Frame): Job {
+  if (!frame || !job.video) return job;
+  const pick = "index" in frame ? { frame: frame.index } : { seek_ms: Math.round(frame.seconds * 1000) };
+  return { ...job, video: { ...job.video, ...pick } };
 }
 
-function traceResolution(plan: Plan): Plan {
+function traceResolution(job: Job): Job {
   // Color tracing allocates several working buffers per pixel in WebAssembly.
-  const scale = Math.min(1, 1536 / Math.max(plan.width, plan.height));
-  return {
-    ...plan,
-    width: Math.max(1, Math.round(plan.width * scale)),
-    height: Math.max(1, Math.round(plan.height * scale)),
-  };
+  const { width, height } = job.video!;
+  const scale = Math.min(1, 1536 / Math.max(width, height));
+  const size = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+  return { ...job, video: { ...job.video!, ...size } };
 }
 
 interface Page {
@@ -196,41 +114,28 @@ async function renderPage(
     source = { ...source, path: target, picture: { ...source.picture!, width, height } };
   }
   let plan = planner(source, options);
-  if (source.codec === "ssa" && format.id === "ass") {
-    // FFmpeg otherwise copies the legacy script header and styles verbatim.
-    // Decode the timed cues through SubRip so the ASS writer generates v4+.
-    decoded = join(scratch, "source.srt");
-    const cues = { ...plan, subtitle_args: ["-c:s", "srt"] };
-    await encode(tools.ffmpeg, argumentsFor(source, cues, decoded, 0), signal);
-    source = { ...source, path: decoded, subtitle: { index: 0 } };
-  }
   if (scale < 1) {
     plan = planner(source, { ...options, height: Math.max(1, Math.floor(plan.height * scale)) });
   }
+  const media = requireMedia(tools);
   if (source.kind === "video" && format.kind === "image" && !plan.animation) {
-    page.frame ??= await representativeFrame(tools.ffmpeg, source, signal);
+    page.frame ??= await representativeFrame(media, source, signal);
   }
-  const render = format.id === "svg" ? traceResolution(plan) : plan;
-  const passes = maxBytes && format.kind === "video" ? ([1, 2] as const) : ([0] as const);
-  for (const pass of passes) {
-    await encode(tools.ffmpeg, argumentsFor(source, render, file, pass, page.frame), signal, (ms) => {
-      if (source.durationMs) onProgress?.(((pass === 2 ? 1 : 0) + Math.min(ms / source.durationMs, 1)) / passes.length);
-    });
-  }
-  let { size } = await stat(file);
-  if (maxBytes && size > maxBytes && format.kind !== "image") {
-    const adjusted = planner(source, options, size);
-    if (adjusted.video_bps < plan.video_bps || adjusted.audio_bps < plan.audio_bps) {
-      await unlink(file);
-      await encode(tools.ffmpeg, argumentsFor(source, adjusted, file, format.kind === "video" ? 2 : 0), signal);
-      size = (await stat(file)).size;
-    }
-  }
+  const job = at(format.id === "svg" ? traceResolution(plan.job!) : plan.job!, page.frame);
+  // Keep the soundtrack and the clip's full length; refit only the rates.
+  const refine =
+    maxBytes && format.kind !== "image"
+      ? (bytes: number) => {
+          const adjusted = planner(source, options, bytes);
+          return adjusted.video_bps < plan.video_bps || adjusted.audio_bps < plan.audio_bps ? adjusted.job! : undefined;
+        }
+      : undefined;
+  await media.encode(source.path, job, { target: file, signal, refine, progress: onProgress });
+  const { size } = await stat(file);
   if (decoded) await unlink(decoded);
-  if (!size) throw new Error("The encoder returned an empty file.");
   // Even a timed video stream may yield only one frame. Some muxers then
   // silently write a still. Check the staged file before giving it a name.
-  if (plan.animation && !encodingFor(options).encoder && (await inspect(tools, file, signal)).kind !== "video")
+  if (plan.animation && !encodingFor(options).still && (await inspect(tools, file, signal)).kind !== "video")
     throw new Error(`${formatTitle(options)} needs multiple frames. Choose PNG for a still picture.`);
   signal.throwIfAborted();
   if (container === extension || extension === "pdf") return { path: file, size };
@@ -356,7 +261,7 @@ async function renderLocal(
   } else {
     const input = source.kind === "markup" ? source.codec : source.reader === "pdf" ? "pdf" : "image";
     let path = source.path;
-    if (input === "image" && (tools.ffmpeg || !nativeOcr(path))) {
+    if (input === "image" && (tools.media || !nativeOcr(path))) {
       path = join(scratch, "ocr.png");
       if (source.reader === "svg") {
         await imageTask(tools.assets, { task: "read", type: "svg", path: source.path, target: path }, signal);
@@ -364,30 +269,11 @@ async function renderLocal(
         const { index, width, height } = source.picture!;
         const factor = Math.min(2, 4500 / Math.max(width, height), Math.max(1, 1400 / Math.max(width, height)));
         const dims = [width, height].map((value) => Math.max(1, Math.round(value * factor)));
-        await encode(
-          tools.ffmpeg,
-          [
-            "-hide_banner",
-            "-nostdin",
-            "-v",
-            "error",
-            "-xerror",
-            "-n",
-            ...localInput,
-            "-i",
-            source.path,
-            "-map",
-            "0:" + index,
-            "-frames:v",
-            "1",
-            "-vf",
-            "scale=" + dims.join(":") + ":flags=lanczos",
-            "-threads:v",
-            "1",
-            path,
-          ],
+        const picture = video({ codec: "png", still: true, stream: index, width: dims[0], height: dims[1] });
+        await requireMedia(tools).encode(source.path, mediaJob({ container: "png", video: picture }), {
+          target: path,
           signal,
-        );
+        });
       }
     }
     await runWorker(tools.assets, "documents", { path, target, input, format: options.format.id }, signal, progress);

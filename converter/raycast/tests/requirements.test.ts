@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { createEngine } from "../src/plan.ts";
+import { installed } from "./installed.ts";
 import { parseRequirements } from "../src/requirements.ts";
 import { destinationsFor, selectionFor, learn, makeJob } from "../src/targets.ts";
 import { alreadyMatches } from "../src/batch.ts";
@@ -179,7 +180,7 @@ test("an upload can constrain two names for the same container independently", (
   assert.equal(makeJob(menu, {}, "m4a")?.options.encoding, "alac");
   assert.equal(makeJob(menu, {}, "m4r")?.options.encoding, "aac");
   assert.equal(makeJob(menu, {}, "m4b"), undefined);
-  const restricted = createEngine(engine.wasm, new Set(["aac"]));
+  const restricted = createEngine(engine.wasm, installed("aac"));
   const sources: Source[] = [
     { path: paths[0], kind: "audio", durationMs: 2000, sound: { channels: 2, sampleRate: 44100, index: 0 } },
   ];
@@ -189,7 +190,7 @@ test("an upload can constrain two names for the same container independently", (
 });
 
 test("a dotted extension is exact and the upload picker favors an accepted spelling already on disk", () => {
-  const source: Source = { path: "pic.JPEG", kind: "image", codec: "mjpeg", durationMs: 0 };
+  const source: Source = { path: "pic.JPEG", kind: "image", codec: "jpeg", durationMs: 0 };
   const paths = [source.path];
   assert.ok(alreadyMatches(source, prepare(paths, "JPG")!.options));
   assert.ok(!alreadyMatches(source, prepare(paths, ".jpg")!.options));

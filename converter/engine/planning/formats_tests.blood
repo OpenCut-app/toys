@@ -1,27 +1,54 @@
 namespace conversion
 
-test "a movie with sound needs its soundtrack codec even when the first movie is silent" {
-    let inputs = Capabilities {
-        encoders: .Some(["libx264", "libmp3lame"])
-        sources: [Source { kind: .Video, sound: false }]
+// A backend that writes the given codecs, in every stream of every catalog
+// container, and draws every kind of picture. Host operations are named too.
+priv fn writing(codecs: [str]) -> Query {
+    drawing(codecs, [.Stream, .Still, .Waveform])
+}
+
+priv fn drawing(codecs: [str], move pictures: Vec<media.coding.Picture>) -> Query {
+    let all: Vec<str> = []
+    let operations: Vec<str> = []
+    for codec in codecs {
+        if codec == "text" {
+            for operation in ["markup", "document", "ocr", "transcribe"] { operations.push(operation.clone()) }
+        } else if codec == "archive" || codec == "mesh" || codec == "trace" || codec == "pdf" {
+            operations.push(codec.clone())
+        } else {
+            all.push(codec.clone())
+        }
     }
+    let write: Vec<media.coding.Support> = []
+    for destination in catalog() {
+        write.push(media.coding.Support {
+            container: destination.container.clone()
+            video: all.clone(), image: all.clone(), audio: all.clone(), subtitle: all.clone()
+        })
+    }
+    Query {
+        media: .Some(media.coding.Capabilities { write: move write, pictures: move pictures })
+        operations: .Some(move operations)
+    }
+}
+
+test "a movie with sound needs its soundtrack codec even when the first movie is silent" {
+    let inputs = writing(["h264", "mp3"])
+    inputs.sources = [Source { kind: .Video, sound: false }]
     let silent = available(inputs)
     assert silent.len() >= 3 && silent[0].id == "mp4"
     inputs.sources.push(Source { kind: .Video, sound: true })
     assert available(inputs).is_empty()
-    inputs.encoders = .Some(["libx264", "aac", "libmp3lame"])
+    inputs.media = writing(["h264", "aac", "mp3"]).media
     let both = available(inputs)
     // M2TS requires AC-3 even when the other H.264 containers can use AAC.
     assert both.len() + 1 == silent.len() && both[0].id == "mp4"
-    inputs.encoders = .Some(["libx264", "aac", "ac3", "libmp3lame"])
+    inputs.media = writing(["h264", "aac", "ac3", "mp3"]).media
     assert available(inputs).len() == silent.len()
 }
 
 test "audio extraction requires a sound stream on every movie or audio file" {
-    let inputs = Capabilities {
-        encoders: .Some(["libmp3lame", "libwebp", "libx264", "libopus"])
-        sources: [Source { kind: .Audio, sound: true }, Source { kind: .Video, sound: true }]
-    }
+    let inputs = writing(["mp3", "webp", "h264", "opus"])
+    inputs.sources = [Source { kind: .Audio, sound: true }, Source { kind: .Video, sound: true }]
     let audio = available(inputs)
     assert audio.len() == 2 && audio[0].id == "mp3" && audio[1].id == "opus"
     inputs.sources.push(Source { kind: .Image, sound: false })
@@ -34,10 +61,8 @@ test "audio extraction requires a sound stream on every movie or audio file" {
 }
 
 test "local workers only appear for matching sources and transcripts need sound" {
-    let inputs = Capabilities {
-        encoders: .Some(["archive", "mesh", "text"])
-        sources: [Source { kind: .Archive, sound: false }]
-    }
+    let inputs = writing(["archive", "mesh", "text"])
+    inputs.sources = [Source { kind: .Archive, sound: false }]
     assert available(inputs).len() == 1 && available(inputs)[0].id == "zip"
     inputs.sources = [Source { kind: .Model, sound: false }]
     assert available(inputs).len() == 5
@@ -52,7 +77,7 @@ test "local workers only appear for matching sources and transcripts need sound"
 }
 
 test "JPEG suffixes and PNG quality survive catalog discovery" {
-    let formats = available(Capabilities {})
+    let formats = available(Query {})
     assert formats.len() == catalog().len()
     let jpeg = false
     let png = false
@@ -64,25 +89,45 @@ test "JPEG suffixes and PNG quality survive catalog discovery" {
 }
 
 test "one text capability supports both a scanned page and a spoken recording" {
-    let inputs = Capabilities {
-        encoders: .Some(["text"])
-        sources: [Source { kind: .Image, sound: false }, Source { kind: .Audio, sound: true }]
-    }
+    let inputs = writing(["text"])
+    inputs.sources = [Source { kind: .Image, sound: false }, Source { kind: .Audio, sound: true }]
     let outputs = available(inputs)
     assert outputs.len() == 1 && outputs[0].id == "txt"
-    inputs.encoders = .Some(["transcribe"])
+    inputs.operations = .Some(["transcribe"])
+    assert available(inputs).is_empty()
+    inputs.operations = .Some(["ocr", "transcribe"])
+    assert available(inputs).len() == 1
+}
+
+test "each kind of text conversion is its own host operation" {
+    let inputs = Query {
+        media: .Some(media.coding.Capabilities {}), operations: .Some(["markup"])
+        sources: [Source { kind: .Markup, sound: false }]
+    }
+    assert available(inputs).len() == 3
+    inputs.sources = [Source { kind: .Document, sound: false }]
+    assert available(inputs).is_empty()
+    inputs.operations = .Some(["document"])
+    assert available(inputs).len() == 2
+    inputs.sources = []
+    let ids: Vec<str> = []
+    for format in available(inputs) { ids.push(format.id.clone()) }
+    assert ids.len() == 2 && ids.contains("docx") && ids.contains("txt")
+    inputs.operations = .Some([])
     assert available(inputs).is_empty()
 }
 
-test "a batch containing a picture and a movie needs both WebP encoders" {
-    let inputs = Capabilities {
-        encoders: .Some(["libwebp_anim"])
+test "a batch containing a picture and a movie needs WebP stills and animations" {
+    let animations = media.coding.Support { container: "webp", video: ["webp"] }
+    let inputs = Query {
+        media: .Some(media.coding.Capabilities { write: [animations], pictures: [.Stream] })
         sources: [Source { kind: .Video, sound: false }]
     }
     assert available(inputs).len() == 1 && available(inputs)[0].id == "webp"
     inputs.sources.push(Source { kind: .Image, sound: false })
     assert available(inputs).is_empty()
-    inputs.encoders = .Some(["libwebp", "libwebp_anim"])
+    let both = media.coding.Support { container: "webp", video: ["webp"], image: ["webp"] }
+    inputs.media = .Some(media.coding.Capabilities { write: [both], pictures: [.Stream] })
     assert available(inputs).len() == 1 && available(inputs)[0].id == "webp"
 }
 
@@ -115,35 +160,61 @@ test "each output and suffix belongs to exactly one format and every encoding ha
     }
 }
 
-test "an alternative encoding can supply a container without its default or soundtrack" {
-    let inputs = Capabilities {
-        encoders: .Some(["libx265", "prores_ks"])
-        sources: [Source { kind: .Image, sound: false }]
+test "every media format names its container and the codecs of the streams it writes" {
+    for format in catalog() {
+        let media = !(format.route is .Text | .Transcribe | .Archive | .Mesh)
+        assert media == (format.container != "")
+        for encoding in format.encodings {
+            match format.route {
+                .Image | .Video | .Clip => assert encoding.video != ""
+                .Audio => assert encoding.audio != "" && encoding.video == ""
+                .Subtitle => assert encoding.subtitle != ""
+                _ => assert encoding.video == "" && encoding.audio == ""
+            }
+            if format.route is .Video | .Clip { assert encoding.audio != "" }
+        }
     }
+}
+
+test "an alternative encoding can supply a container without its default or soundtrack" {
+    let inputs = writing(["hevc", "prores"])
+    inputs.sources = [Source { kind: .Image, sound: false }]
     let still = available(inputs)
     assert still.len() == 3 && still[0].id == "heic"
     assert still[1].id == "mp4" && still[1].encodings.len() == 1 && still[1].encodings[0].codec == "hevc"
     assert still[2].id == "mov" && still[2].encodings.len() == 1 && still[2].encodings[0].codec == "prores"
     inputs.sources.push(Source { kind: .Audio, sound: true })
     assert available(inputs).is_empty()
-    inputs.encoders = .Some(["libx265", "prores_ks", "aac"])
+    inputs.media = writing(["hevc", "prores", "aac"]).media
     let waveform = available(inputs)
     assert waveform.len() == 1 && waveform[0].id == "mp4"
-    inputs.encoders = .Some(["libx265", "prores_ks", "pcm_s16le"])
+    inputs.media = writing(["hevc", "prores", "pcm_s16le"]).media
     let pcm = available(inputs)
     assert pcm.len() == 1 && pcm[0].id == "mov"
 }
 
+test "a movie from a still or from sound needs a backend that draws those pictures" {
+    let inputs = writing(["h264", "aac"])
+    inputs.sources = [Source { kind: .Image, sound: false }]
+    assert !available(inputs).is_empty()
+    let only_streams = drawing(["h264", "aac"], [.Stream])
+    only_streams.sources = [Source { kind: .Image, sound: false }]
+    assert available(only_streams).is_empty()
+    only_streams.sources = [Source { kind: .Audio, sound: true }]
+    for format in available(only_streams) { assert format.kind == Kind.Audio }
+    only_streams.sources = [Source { kind: .Video, sound: true }]
+    assert available(only_streams)[0].id == "mp4"
+}
+
 test "a motion-only encoder cannot cover a still member of an animation batch" {
-    let inputs = Capabilities {
-        encoders: .Some(["apng"])
-        sources: [Source { kind: .Video, sound: false }]
-    }
+    let inputs = writing(["apng"])
+    inputs.sources = [Source { kind: .Video, sound: false }]
     let motion = available(inputs)
     assert motion.len() == 1 && motion[0].id == "apng"
     inputs.sources.push(Source { kind: .Image, sound: false })
     assert available(inputs).is_empty()
-    inputs.encoders = .None
+    inputs.media = .None
+    inputs.operations = .None
     let png = false
     for format in available(inputs) {
         assert format.id != "apng"
@@ -154,8 +225,20 @@ test "a motion-only encoder cannot cover a still member of an animation batch" {
     for format in available(inputs) { assert format.id != "apng" }
 }
 
+test "pages and traced vectors need the host operation that assembles them" {
+    let inputs = writing(["jpeg", "png"])
+    inputs.sources = [Source { kind: .Image, sound: false }]
+    let ids: Vec<str> = []
+    for format in available(inputs) { ids.push(format.id.clone()) }
+    assert ids.contains("jpg") && ids.contains("png") && !ids.contains("pdf") && !ids.contains("svg")
+    inputs.operations = .Some(["pdf", "trace"])
+    ids = []
+    for format in available(inputs) { ids.push(format.id.clone()) }
+    assert ids.contains("pdf") && ids.contains("svg") && ids.contains("ico")
+}
+
 test "markup offers only text documents and shares plain text with paged inputs" {
-    let inputs = Capabilities { sources: [Source { kind: .Markup, sound: false }] }
+    let inputs = Query { sources: [Source { kind: .Markup, sound: false }] }
     let formats = available(inputs)
     assert formats.len() == 3
     let ids: Vec<str> = []
@@ -164,10 +247,12 @@ test "markup offers only text documents and shares plain text with paged inputs"
         ids.push(format.id.clone())
     }
     assert ids.contains("md") && ids.contains("html") && ids.contains("txt")
-    inputs.encoders = .Some(["mjpeg"])
+    inputs.media = writing(["jpeg"]).media
+    inputs.operations = .Some([])
     assert available(inputs).is_empty()
-    inputs.encoders = .Some(["text"])
+    inputs.operations = .Some(["markup"])
     assert available(inputs).len() == 3
+    inputs.operations = .Some(["markup", "document"])
     inputs.sources.push(Source { kind: .Document, sound: false })
     let shared = available(inputs)
     assert shared.len() == 1 && shared[0].id == "txt"
