@@ -1,0 +1,153 @@
+namespace conversion
+
+@derive(Copy, Eq, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Kind { Image, Video, Audio, Subtitle, Document, Archive, Model, Markup }
+
+// An explicit suffix always wins. Equivalent suffixes also count as an
+// unchanged file when the caller only requested the format (e.g. JPEG/JPG).
+@derive(std.Json)
+pub struct Suffix {
+    name: str
+    equivalent: bool = false
+}
+
+// A format's first supported encoding is its default. Named choices carry
+// their own rate controls, stream requirements and FFmpeg options.
+@derive(std.Json)
+pub struct Encoding {
+    codec: str = ""
+    label: str = ""
+    names: Vec<str> = Vec.new()
+    // Only these spellings can select both the container and the setting.
+    shortcuts: Vec<str> = Vec.new()
+    encoder: str
+    soundtrack: str = ""
+    size_limit: bool = false
+    fixed_quality: bool = false
+    sample_bits: u32 = 0
+    audio_bps: u64 = 0
+    video_centibits: u32 = 0
+    args: Vec<str> = Vec.new()
+}
+
+@derive(std.Json)
+pub struct Format {
+    id: str
+    kind: Kind
+    encodings: Vec<Encoding>
+    setting: str = ""
+    motion: str = ""
+    muxer_args: Vec<str> = Vec.new()
+    suffixes: Vec<Suffix> = Vec.new()
+    // Exact names such as SubRip are not filename extensions.
+    aliases: Vec<str> = Vec.new()
+    @std.Json(omit_empty: true)
+    sources: Vec<Kind> = Vec.new()
+}
+
+@derive(Copy, std.Json)
+pub struct Source {
+    kind: Kind
+    sound: bool
+}
+
+@derive(std.Json)
+pub struct Capabilities {
+    encoders: Option<Vec<str>> = .None
+    sources: Vec<Source> = Vec.new()
+}
+
+priv fn Capabilities.has(inputs: Capabilities, encoder: str) -> bool {
+    if encoder == "" { return false }
+    if inputs.encoders is .Some(installed) { return installed.contains(encoder) }
+    true
+}
+
+/// The catalog and the planner share the stream-dependent choice of work.
+/// Clip containers also accept a still or a waveform supplied by the host.
+@derive(Copy, Eq)
+priv enum Route {
+    Image
+    Animation
+    Video
+    Clip
+    Audio
+    Subtitle
+    Text
+    Transcribe
+    Archive
+    Mesh
+}
+
+priv fn output_kind(route: Route) -> Kind {
+    match route {
+        .Image | .Animation => .Image
+        .Video | .Clip => .Video
+        .Audio => .Audio
+        .Subtitle => .Subtitle
+        .Text | .Transcribe => .Document
+        .Archive => .Archive
+        .Mesh => .Model
+    }
+}
+
+@derive(Copy)
+priv struct Streams {
+    moving: bool
+    sound: bool
+}
+
+priv fn resolve(destination: Destination, streams: Streams) -> Route {
+    if destination.route == .Image && streams.moving && destination.motion != "" { return .Animation }
+    if destination.route == .Text && (streams.moving || streams.sound) { return .Transcribe }
+    destination.route
+}
+
+priv fn accepts(destination: Destination, route: Route, source: Source) -> bool {
+    match route {
+        .Image => source.kind is .Image | .Document | .Video
+        .Animation | .Video => source.kind == .Video
+        .Clip => (source.kind is .Image | .Document | .Video) || source.kind == .Audio && source.sound
+        .Audio => (source.kind is .Video | .Audio) && source.sound
+        .Subtitle => source.kind == .Subtitle
+        .Text | .Transcribe => destination.sources.contains(source.kind) && (source.sound || !(source.kind is .Audio | .Video))
+        .Archive => source.kind == .Archive
+        .Mesh => source.kind == .Model
+    }
+}
+
+priv fn encoder_for(destination: Destination, variant: Encoding, route: Route) -> view str from { destination, variant } {
+    if route == .Animation { destination.motion } else { variant.encoder }
+}
+
+priv fn supports(destination: Destination, variant: Encoding, inputs: Capabilities) -> bool {
+    if inputs.sources.is_empty() { return inputs.has(variant.encoder) || inputs.has(destination.motion) }
+    for source in inputs.sources {
+        let streams = Streams { moving: source.kind == .Video, sound: source.sound && (source.kind is .Video | .Audio) }
+        let route = resolve(destination, streams)
+        if !accepts(destination, route, source) || !inputs.has(encoder_for(destination, variant, route)) { return false }
+        if output_kind(route) == .Video && source.sound && !inputs.has(variant.soundtrack) { return false }
+    }
+    true
+}
+
+priv fn describe(move entry: Destination) -> Format {
+    Format {
+        id: move entry.id, kind: output_kind(entry.route), encodings: move entry.encodings
+        setting: move entry.setting, motion: move entry.motion, muxer_args: move entry.muxer_args
+        suffixes: move entry.suffixes, aliases: move entry.aliases, sources: move entry.sources
+    }
+}
+
+pub fn available(inputs: Capabilities) -> Vec<Format> {
+    let choices: Vec<Format> = []
+    for destination in move catalog() {
+        let encodings = std.mem.take(mut destination.encodings)
+        for variant in move encodings {
+            if supports(destination, variant, inputs) { destination.encodings.push(move variant) }
+        }
+        if !destination.encodings.is_empty() { choices.push(describe(move destination)) }
+    }
+    choices
+}

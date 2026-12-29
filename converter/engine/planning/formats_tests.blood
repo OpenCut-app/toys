@@ -1,0 +1,174 @@
+namespace conversion
+
+test "a movie with sound needs its soundtrack codec even when the first movie is silent" {
+    let inputs = Capabilities {
+        encoders: .Some(["libx264", "libmp3lame"])
+        sources: [Source { kind: .Video, sound: false }]
+    }
+    let silent = available(inputs)
+    assert silent.len() >= 3 && silent[0].id == "mp4"
+    inputs.sources.push(Source { kind: .Video, sound: true })
+    assert available(inputs).is_empty()
+    inputs.encoders = .Some(["libx264", "aac", "libmp3lame"])
+    let both = available(inputs)
+    // M2TS requires AC-3 even when the other H.264 containers can use AAC.
+    assert both.len() + 1 == silent.len() && both[0].id == "mp4"
+    inputs.encoders = .Some(["libx264", "aac", "ac3", "libmp3lame"])
+    assert available(inputs).len() == silent.len()
+}
+
+test "audio extraction requires a sound stream on every movie or audio file" {
+    let inputs = Capabilities {
+        encoders: .Some(["libmp3lame", "libwebp", "libx264", "libopus"])
+        sources: [Source { kind: .Audio, sound: true }, Source { kind: .Video, sound: true }]
+    }
+    let audio = available(inputs)
+    assert audio.len() == 2 && audio[0].id == "mp3" && audio[1].id == "opus"
+    inputs.sources.push(Source { kind: .Image, sound: false })
+    assert available(inputs).is_empty()
+    inputs.sources = [Source { kind: .Image, sound: true }]
+    let images = available(inputs)
+    assert images.len() == 1 && images[0].id == "webp"
+    inputs.sources = [Source { kind: .Audio, sound: false }]
+    assert available(inputs).is_empty()
+}
+
+test "local workers only appear for matching sources and transcripts need sound" {
+    let inputs = Capabilities {
+        encoders: .Some(["archive", "mesh", "text"])
+        sources: [Source { kind: .Archive, sound: false }]
+    }
+    assert available(inputs).len() == 1 && available(inputs)[0].id == "zip"
+    inputs.sources = [Source { kind: .Model, sound: false }]
+    assert available(inputs).len() == 5
+    inputs.sources = [Source { kind: .Document, sound: false }]
+    assert available(inputs).len() == 2 && available(inputs)[0].id == "docx"
+    inputs.sources = [Source { kind: .Image, sound: false }]
+    assert available(inputs).len() == 1 && available(inputs)[0].id == "txt"
+    inputs.sources = [Source { kind: .Video, sound: false }]
+    assert available(inputs).is_empty()
+    inputs.sources = [Source { kind: .Video, sound: true }]
+    assert available(inputs).len() == 1 && available(inputs)[0].id == "txt"
+}
+
+test "JPEG suffixes and PNG quality survive catalog discovery" {
+    let formats = available(Capabilities {})
+    assert formats.len() == catalog().len()
+    let jpeg = false
+    let png = false
+    for format in formats {
+        if format.id == "jpg" { jpeg = format.suffixes[0].name == "jpeg" && format.suffixes[0].equivalent }
+        if format.id == "png" { png = format.encodings[0].fixed_quality }
+    }
+    assert jpeg && png
+}
+
+test "one text capability supports both a scanned page and a spoken recording" {
+    let inputs = Capabilities {
+        encoders: .Some(["text"])
+        sources: [Source { kind: .Image, sound: false }, Source { kind: .Audio, sound: true }]
+    }
+    let outputs = available(inputs)
+    assert outputs.len() == 1 && outputs[0].id == "txt"
+    inputs.encoders = .Some(["transcribe"])
+    assert available(inputs).is_empty()
+}
+
+test "a batch containing a picture and a movie needs both WebP encoders" {
+    let inputs = Capabilities {
+        encoders: .Some(["libwebp_anim"])
+        sources: [Source { kind: .Video, sound: false }]
+    }
+    assert available(inputs).len() == 1 && available(inputs)[0].id == "webp"
+    inputs.sources.push(Source { kind: .Image, sound: false })
+    assert available(inputs).is_empty()
+    inputs.encoders = .Some(["libwebp", "libwebp_anim"])
+    assert available(inputs).len() == 1 && available(inputs)[0].id == "webp"
+}
+
+test "each output and suffix belongs to exactly one format and every encoding has a usable key" {
+    let names: Vec<str> = []
+    let formats = catalog()
+    for format in formats {
+        assert !names.contains(format.id) && !format.encodings.is_empty()
+        names.push(format.id.clone())
+        for suffix in format.suffixes {
+            assert !names.contains(suffix.name)
+            names.push(suffix.name.clone())
+        }
+        for alias in format.aliases {
+            assert !names.contains(alias)
+            names.push(alias.clone())
+        }
+        let keys: Vec<str> = []
+        for encoding in format.encodings {
+            if format.encodings.len() > 1 {
+                assert format.setting != "" && encoding.codec != "" && encoding.label != ""
+            }
+            assert !keys.contains(encoding.codec)
+            keys.push(encoding.codec.clone())
+            for shortcut in encoding.shortcuts {
+                assert !names.contains(shortcut) && encoding.codec != ""
+                names.push(shortcut.clone())
+            }
+        }
+    }
+}
+
+test "an alternative encoding can supply a container without its default or soundtrack" {
+    let inputs = Capabilities {
+        encoders: .Some(["libx265", "prores_ks"])
+        sources: [Source { kind: .Image, sound: false }]
+    }
+    let still = available(inputs)
+    assert still.len() == 3 && still[0].id == "heic"
+    assert still[1].id == "mp4" && still[1].encodings.len() == 1 && still[1].encodings[0].codec == "hevc"
+    assert still[2].id == "mov" && still[2].encodings.len() == 1 && still[2].encodings[0].codec == "prores"
+    inputs.sources.push(Source { kind: .Audio, sound: true })
+    assert available(inputs).is_empty()
+    inputs.encoders = .Some(["libx265", "prores_ks", "aac"])
+    let waveform = available(inputs)
+    assert waveform.len() == 1 && waveform[0].id == "mp4"
+    inputs.encoders = .Some(["libx265", "prores_ks", "pcm_s16le"])
+    let pcm = available(inputs)
+    assert pcm.len() == 1 && pcm[0].id == "mov"
+}
+
+test "a motion-only encoder cannot cover a still member of an animation batch" {
+    let inputs = Capabilities {
+        encoders: .Some(["apng"])
+        sources: [Source { kind: .Video, sound: false }]
+    }
+    let motion = available(inputs)
+    assert motion.len() == 1 && motion[0].id == "apng"
+    inputs.sources.push(Source { kind: .Image, sound: false })
+    assert available(inputs).is_empty()
+    inputs.encoders = .None
+    let png = false
+    for format in available(inputs) {
+        assert format.id != "apng"
+        if format.id == "png" { png = true }
+    }
+    assert png
+    inputs.sources = [Source { kind: .Document, sound: false }]
+    for format in available(inputs) { assert format.id != "apng" }
+}
+
+test "markup offers only text documents and shares plain text with paged inputs" {
+    let inputs = Capabilities { sources: [Source { kind: .Markup, sound: false }] }
+    let formats = available(inputs)
+    assert formats.len() == 3
+    let ids: Vec<str> = []
+    for format in formats {
+        assert format.kind == Kind.Document
+        ids.push(format.id.clone())
+    }
+    assert ids.contains("md") && ids.contains("html") && ids.contains("txt")
+    inputs.encoders = .Some(["mjpeg"])
+    assert available(inputs).is_empty()
+    inputs.encoders = .Some(["text"])
+    assert available(inputs).len() == 3
+    inputs.sources.push(Source { kind: .Document, sound: false })
+    let shared = available(inputs)
+    assert shared.len() == 1 && shared[0].id == "txt"
+}

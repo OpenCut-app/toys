@@ -1,0 +1,7 @@
+namespace opencut.buffer
+
+/// Return the required slot count. A short buffer is left untouched for a retry.
+pub fn write<T: std.Copy>(mut out: [T], values: [T]) -> u64 {
+    if values.len() <= out.len() { let _ = std.slice.copy_from(mut out, values) }
+    values.len()
+}

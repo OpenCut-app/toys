@@ -1,0 +1,234 @@
+namespace conversion
+
+@derive(std.Json)
+pub struct Request {
+    kind: Kind
+    moving: bool = false
+    format: str
+    encoding: str = ""
+    quality: u32
+    width: u32
+    height: u32
+    max_height: u32
+    max_width: u32 = 0
+    max_bytes: u64
+    measured_bytes: u64 = 0
+    duration_ms: u64
+    fps_n: u32
+    fps_d: u32
+    sample_rate: u32
+    channels: u32
+}
+
+@derive(std.Json)
+pub struct Plan {
+    operation: str = "media"
+    width: u32 = 0
+    height: u32 = 0
+    video_bps: u64 = 0
+    audio_bps: u64 = 0
+    estimated_bytes: u64 = 0
+    video_args: Vec<str> = Vec.new()
+    audio_args: Vec<str> = Vec.new()
+    subtitle_args: Vec<str> = Vec.new()
+    animation: bool = false
+    fps_limit: u32 = 0
+    error: str = ""
+}
+
+priv fn bound(size: u32, limit: u32) -> u32 {
+    if limit == 0 { size } else { std.num.min(size, limit) }
+}
+
+// Fit the limiting axis first. Rounding the other side to a chroma block
+// can still exceed its cap, even when both rectangles have the same aspect.
+priv fn fit_axes(first: u32, other: u32, first_limit: u32, other_limit: u32, step: u32) -> (u32, u32) {
+    let size = first_limit / step * step
+    let divisor = first.to_u64() * step.to_u64()
+    let units = (other.to_u64() * size.to_u64() + divisor / 2) / divisor
+    let across = std.num.min(other_limit / step, std.num.max(1, units.to_u32())) * step
+    (size, across)
+}
+
+priv fn fit(mut result: Plan, input: Request, alignment: u32) {
+    let width = bound(input.width, input.max_width)
+    let height = bound(input.height, input.max_height)
+    if width.to_u64() * input.height.to_u64() < height.to_u64() * input.width.to_u64() {
+        let (w, h) = fit_axes(input.width, input.height, width, height, alignment)
+        result.width = w
+        result.height = h
+    } else {
+        let (h, w) = fit_axes(input.height, input.width, height, width, alignment)
+        result.width = w
+        result.height = h
+    }
+}
+
+priv fn sound_rate(input: Request, variant: Encoding) -> u64 {
+    if input.channels == 0 { return 0 }
+    if variant.audio_bps > 0 { return variant.audio_bps }
+    let samples = input.sample_rate.to_u64() * input.channels.to_u64()
+    if variant.sample_bits > 0 { return samples * variant.sample_bits.to_u64() }
+    // Lossless compression depends on the signal. Estimate from the PCM
+    // payload rather than a quality setting the encoder doesn't use.
+    if variant.fixed_quality { return samples * 16 * 3 / 5 }
+    let typical = if input.quality < 70 { 128000u64 } else if input.quality < 90 { 192000u64 } else { 256000u64 }
+    if input.channels == 1 { typical / 2 } else { typical }
+}
+
+priv fn audio(input: Request, format: Destination, variant: Encoding) -> Plan {
+    if input.channels == 0 { return Plan { error: "No audio stream to convert." } }
+    let rate = sound_rate(input, variant)
+    if input.max_bytes > 0 {
+        if input.duration_ms == 0 { return Plan { error: "Cannot limit audio without a duration." } }
+        // Keep a margin for packet and container overhead, then correct from
+        // the size of the full encode when a codec rounds its target rate.
+        let budget = (input.max_bytes - input.max_bytes / 20).saturating_sub(512)
+        rate = std.num.min(rate, budget * 8000 / input.duration_ms)
+        if input.measured_bytes > input.max_bytes {
+            rate = rate * budget / input.measured_bytes
+        }
+        if format.id == "mp3" {
+            // MP3 encoders round to a supported bitrate. Round down here.
+            for step in [256000u64, 224000, 192000, 160000, 128000, 112000, 96000, 80000, 64000, 56000, 48000, 40000, 32000] {
+                if rate >= step {
+                    rate = step
+                    break
+                }
+            }
+        }
+        if rate < 32000 { return Plan { error: "The size limit is too small for the full audio. Choose a larger limit." } }
+    }
+    let result = Plan {
+        audio_bps: rate, estimated_bytes: rate * input.duration_ms / 8000
+        audio_args: audio_args(variant, rate, input.channels)
+    }
+    for arg in format.muxer_args { result.audio_args.push(arg.clone()) }
+    result
+}
+
+priv fn image(input: Request, format: Destination, variant: Encoding, route: Route) -> Plan {
+    let result = Plan {}
+    fit(mut result, input, 1)
+    if route == .Image && variant.encoder == "" {
+        return Plan { error: "This format needs animation. Choose PNG for a still picture." }
+    }
+    result.video_args = picture_args(format, variant, route, input.quality)
+    if route == .Animation {
+        result.animation = true
+        // Keep large clips practical without truncating their timeline.
+        let extent = std.num.max(result.width, result.height)
+        let limit = if format.id == "gif" { 960u32 } else { 1280u32 }
+        if input.max_height == 0 && extent > limit {
+            result.width = std.num.max(1, (result.width.to_u64() * limit.to_u64() / extent.to_u64()).to_u32())
+            result.height = std.num.max(1, (result.height.to_u64() * limit.to_u64() / extent.to_u64()).to_u32())
+        }
+        let fps = if format.id == "gif" { 20u32 } else { 30u32 }
+        if input.fps_n.to_u64() > fps.to_u64() * input.fps_d.to_u64() { result.fps_limit = fps }
+        return result
+    }
+    if input.format == "psd" && (result.width > 30000 || result.height > 30000) {
+        return Plan { error: "PSD supports up to 30,000 pixels per side. Choose a smaller height." }
+    }
+    if input.format == "ico" {
+        let extent = std.num.max(result.width, result.height)
+        if extent > 256 {
+            result.width = std.num.max(1, (result.width.to_u64() * 256 / extent.to_u64()).to_u32())
+            result.height = std.num.max(1, (result.height.to_u64() * 256 / extent.to_u64()).to_u32())
+        }
+    }
+    // Bits per pixel are a rough estimate until the encoder sees the image content.
+    let bits = if input.format == "bmp" || input.format == "tiff" { 24u64 }
+        else if input.format == "png" { 12u64 }
+        else if input.format == "gif" { 7u64 }
+        else if input.quality < 70 { 1u64 } else if input.quality < 90 { 2u64 } else { 4u64 }
+    result.estimated_bytes = 128 + result.width.to_u64() * result.height.to_u64() * bits / 8
+    result
+}
+
+priv fn movie(input: Request, format: Destination, variant: Encoding) -> Plan {
+    let result = Plan {}
+    fit(mut result, input, 2)
+    if result.width == 0 || result.height == 0 {
+        return Plan { error: "Video needs at least two pixels in each dimension." }
+    }
+    let centibits = if variant.video_centibits > 0 { variant.video_centibits }
+        else if input.quality < 70 { 5u32 } else if input.quality < 90 { 10u32 } else { 20u32 }
+    result.audio_bps = sound_rate(input, variant)
+    result.video_bps = encoding.video_bit_rate(result.width * result.height, input.fps_n, input.fps_d, centibits)
+    if input.max_bytes > 0 {
+        // Leave space for the container, packet headers and encoder rate variation.
+        let payload_limit = input.max_bytes - input.max_bytes / 20
+        let budget = payload_limit * 8000 / input.duration_ms
+        if input.channels > 0 {
+            result.audio_bps = std.num.min(result.audio_bps, std.num.max(48000, budget / 5))
+        }
+        if budget < result.audio_bps + encoding.MIN_VIDEO_BIT_RATE {
+            return Plan { error: "The size limit is too small for the full video. Choose a larger limit." }
+        }
+        result.video_bps = std.num.min(result.video_bps, budget - result.audio_bps)
+        // Two-pass encoders target a mean bitrate. Charge an observed overrun
+        // to the picture without changing the soundtrack or shortening the clip.
+        if input.measured_bytes > input.max_bytes {
+            let excess = (input.measured_bytes - payload_limit).saturating_mul(8000)
+            let reduction = excess.saturating_add(input.duration_ms - 1) / input.duration_ms
+            result.video_bps = std.num.max(encoding.MIN_VIDEO_BIT_RATE, result.video_bps.saturating_sub(reduction))
+        }
+    }
+    let payload = (result.video_bps + result.audio_bps) * input.duration_ms / 8000
+    result.estimated_bytes = payload + payload / 50
+    result.video_args = movie_args(format, variant, result.video_bps)
+    if input.channels > 0 {
+        result.audio_args = audio_args(variant, result.audio_bps, input.channels)
+    }
+    result
+}
+
+pub fn plan(input: Request) -> Plan {
+    if input.duration_ms > 864000000 || input.max_bytes > 1000000000000 || input.channels > 128 || input.sample_rate > 1000000 {
+        return Plan { error: "Media parameters exceed the conversion range." }
+    }
+    let format = output_format(input.format) ?? return Plan { error: "Unknown conversion format." }
+    if output_kind(format.route) != input.kind { return Plan { error: "The output format does not match the requested media type." } }
+    if input.quality > 100 { return Plan { error: "Quality must be between 0 and 100." } }
+    for variant in format.encodings {
+        if input.encoding == "" || input.encoding == variant.codec { return plan_encoding(input, format, variant) }
+    }
+    Plan { error: "This encoding is not supported by the selected format." }
+}
+
+priv fn plan_encoding(input: Request, format: Destination, variant: Encoding) -> Plan {
+    if input.max_bytes > 0 && !variant.size_limit { return Plan { error: "This encoding does not support a file size limit." } }
+    if input.kind is .Image | .Video {
+        if input.width == 0 || input.height == 0 || input.width.to_u64() * input.height.to_u64() > std.u32.MAX.to_u64() {
+            return Plan { error: "Invalid picture dimensions." }
+        }
+    }
+    let route = resolve(format, Streams { moving: input.moving, sound: input.channels > 0 })
+    match route {
+        .Image | .Animation => image(input, format, variant, route)
+        .Video | .Clip => {
+            if input.fps_n == 0 || input.fps_d == 0 || input.duration_ms == 0 {
+                return Plan { error: "Missing video duration or frame rate." }
+            }
+            movie(input, format, variant)
+        }
+        .Audio => {
+            if input.max_height > 0 || input.max_width > 0 { return Plan { error: "Audio has no picture to resize." } }
+            audio(input, format, variant)
+        }
+        .Subtitle => Plan { subtitle_args: ["-c:s", variant.encoder.clone()] }
+        .Text | .Transcribe | .Mesh | .Archive => {
+            if input.max_width > 0 || input.max_height > 0 {
+                return Plan { error: "This format does not support resizing." }
+            }
+            if route == .Transcribe {
+                let source = if input.moving { Kind.Video } else { Kind.Audio }
+                if !format.sources.contains(source) { return Plan { error: "This format cannot transcribe media." } }
+                if input.channels == 0 { return Plan { error: "No audio stream to transcribe." } }
+                return Plan { operation: "transcribe" }
+            }
+            Plan { operation: variant.encoder.clone() }
+        }
+    }
+}

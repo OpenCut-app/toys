@@ -1,0 +1,19 @@
+namespace opencut.convert
+
+/// An omitted encoder list permits all codecs. An empty list means no codecs.
+/// The returned formats work for every supplied stream combination.
+@export("oc_convert_formats")
+pub fn formats_bytes(request: [u8], mut output: [u8]) -> u64 {
+    let inputs: conversion.Capabilities = try { std.json.decode_bytes(request)? } catch {
+        std.json.Bad { .. } => return 0
+    }
+    opencut.buffer.write(mut output, std.json.encode(conversion.available(inputs)))
+}
+
+@export("oc_convert_plan")
+pub fn plan_bytes(request: [u8], mut output: [u8]) -> u64 {
+    let input: conversion.Request = try { std.json.decode_bytes(request)? } catch {
+        std.json.Bad { .. } => return 0
+    }
+    opencut.buffer.write(mut output, std.json.encode(conversion.plan(input)))
+}

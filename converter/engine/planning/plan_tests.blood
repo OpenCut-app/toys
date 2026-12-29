@@ -1,0 +1,301 @@
+namespace conversion
+
+test "a small video fits the minimum bitrate exactly or rejects an undersized budget" {
+    let input = Request {
+        kind: .Video, format: "mp4", quality: 82
+        width: 96, height: 64, max_height: 0
+        max_bytes: 0, duration_ms: 1000
+        fps_n: 30, fps_d: 1, sample_rate: 0, channels: 0
+    }
+    assert plan(input).video_bps == 64_000
+    // Removing the container margin from 8,421 bytes leaves 8,000.
+    input.max_bytes = 8421
+    let exact = plan(input)
+    assert exact.error == "" && exact.video_bps == 64_000
+    input.max_bytes = 8420
+    assert plan(input).error != ""
+}
+
+test "a measured overshoot reduces picture bitrate without spending the soundtrack budget" {
+    let input = Request {
+        kind: .Video, format: "mp4", quality: 82
+        width: 1920, height: 1080, max_height: 0
+        max_bytes: 10_000_000, duration_ms: 40_000
+        fps_n: 30_000, fps_d: 1001, sample_rate: 48_000, channels: 2
+    }
+    let first = plan(input)
+    assert first.error == "" && first.estimated_bytes <= input.max_bytes
+    input.measured_bytes = 10_200_000
+    let revised = plan(input)
+    assert revised.error == "" && revised.video_bps > 0 && revised.video_bps < first.video_bps
+    assert revised.audio_bps == first.audio_bps && revised.audio_bps > 0
+    assert revised.video_args.contains(std.text.show(revised.video_bps))
+    assert revised.video_args.contains("+faststart") && revised.audio_args.contains("aac")
+    input.channels = 0
+    let silent = plan(input)
+    assert silent.audio_bps == 0 && silent.video_bps > revised.video_bps
+    assert silent.audio_args.is_empty()
+}
+
+test "video chroma alignment respects the requested upper bound even at odd heights" {
+    let input = Request {
+        kind: .Video, format: "webm", quality: 82
+        width: 1920, height: 1080, max_height: 721
+        max_bytes: 0, duration_ms: 5000
+        fps_n: 25, fps_d: 1, sample_rate: 0, channels: 0
+    }
+    let result = plan(input)
+    assert result.width == 1280 && result.height == 720
+    assert result.video_args.contains("libvpx-vp9") && result.video_args.contains("-row-mt")
+    input.max_height = 1
+    assert plan(input).error != ""
+}
+
+test "even video dimensions stay inside an odd width cap at the source aspect ratio" {
+    let source = Request {
+        kind: .Video, format: "mp4", quality: 82
+        width: 1080, height: 1440, max_width: 603, max_height: 804
+        max_bytes: 0, duration_ms: 5000
+        fps_n: 25, fps_d: 1, sample_rate: 0, channels: 0
+    }
+    let movie = plan(source)
+    assert movie.error == "" && movie.width == 602 && movie.height == 804
+    source.format = "jpg"
+    source.kind = .Image
+    let photo = plan(source)
+    assert photo.width == 603 && photo.height == 804
+    source.format = "mp4"
+    source.kind = .Video
+    source.width = 2
+    source.height = 4
+    source.max_width = 1
+    source.max_height = 2
+    assert plan(source).error != ""
+}
+
+test "a still plan encodes exactly one frame with the format's quantizer or size bound" {
+    let input = Request {
+        kind: .Image, format: "jpg", quality: 82
+        width: 1200, height: 900, max_height: 0
+        max_bytes: 0, duration_ms: 0
+        fps_n: 0, fps_d: 1, sample_rate: 0, channels: 0
+    }
+    let jpeg: Vec<str> = ["-c:v", "mjpeg", "-frames:v", "1", "-q:v", "6", "-pix_fmt", "yuvj444p"]
+    assert plan(input).video_args == jpeg
+    input.format = "ico"
+    let icon = plan(input)
+    assert icon.width == 256 && icon.height == 192 && icon.video_args.contains("rgba")
+    input.format = "avif"
+    assert plan(input).video_args.contains("18")
+    input.quality = 101
+    assert plan(input).error != ""
+    input.format = "mp4"
+    input.quality = 82
+    assert plan(input).error != ""
+    input.format = "other"
+    assert plan(input).error != ""
+}
+
+test "audio extraction downmixes lossy surround and preserves lossless channels" {
+    let input = Request {
+        kind: .Audio, format: "mp3", quality: 95
+        width: 1280, height: 720, max_height: 0
+        max_bytes: 0, duration_ms: 1000
+        fps_n: 24, fps_d: 1, sample_rate: 48_000, channels: 6
+    }
+    let mp3 = plan(input)
+    let expected: Vec<str> = ["-c:a", "libmp3lame", "-b:a", "256000", "-ac", "2"]
+    assert mp3.video_args.is_empty() && mp3.audio_args == expected
+    input.format = "wav"
+    let wave = plan(input)
+    assert wave.audio_args.len() == 2 && wave.audio_args[1] == "pcm_s16le"
+    assert wave.estimated_bytes == 48_000 * 6 * 2
+    input.channels = 0
+    assert plan(input).error != ""
+}
+
+test "a video setting selects both streams and only the supported encodings allow two passes" {
+    let input = Request {
+        kind: .Video, format: "mp4", encoding: "hevc", quality: 60
+        width: 1920, height: 1080, max_height: 0
+        max_bytes: 0, duration_ms: 1000
+        fps_n: 30, fps_d: 1, sample_rate: 48000, channels: 2
+    }
+    let hevc = plan(input)
+    assert hevc.error == "" && hevc.video_args.contains("libx265") && hevc.video_args.contains("hvc1")
+    assert hevc.video_args.contains("+faststart") && hevc.video_args.contains("mp4") && hevc.audio_args.contains("aac")
+    input.encoding = "av1"
+    let av1 = plan(input)
+    assert av1.video_args.contains("libaom-av1") && av1.video_args.contains("+faststart")
+    for name in ["hevc", "av1", "prores"] {
+        input.encoding = name.clone()
+        input.max_bytes = 1000000
+        assert plan(input).error != ""
+    }
+    input.max_bytes = 0
+    assert plan(input).error != ""
+    input.format = "mov"
+    let prores = plan(input)
+    assert prores.video_args.contains("prores_ks") && prores.video_args.contains("yuv422p10le")
+    assert prores.audio_args.contains("pcm_s16le") && prores.audio_bps == 1536000
+    assert !prores.video_args.contains("-b:v") && !prores.audio_args.contains("-b:a")
+    input.quality = 95
+    assert plan(input).estimated_bytes == prores.estimated_bytes
+    input.max_bytes = 1000000
+    assert plan(input).error != ""
+    input.encoding = "h264"
+    assert plan(input).video_args.contains("libx264")
+}
+
+test "PCM estimates reflect sample precision and lossless M4A is independent of quality" {
+    let input = Request {
+        kind: .Audio, format: "wav", quality: 60
+        width: 0, height: 0, max_height: 0
+        max_bytes: 0, duration_ms: 1000
+        fps_n: 0, fps_d: 1, sample_rate: 48000, channels: 2
+    }
+    assert plan(input).estimated_bytes == 192000
+    input.encoding = "pcm_s24le"
+    assert plan(input).estimated_bytes == 288000 && plan(input).audio_args.contains("pcm_s24le")
+    input.encoding = "pcm_f32le"
+    assert plan(input).estimated_bytes == 384000 && plan(input).audio_args.contains("pcm_f32le")
+    input.encoding = "alac"
+    assert plan(input).error != ""
+    input.format = "m4a"
+    let lossless = plan(input)
+    assert lossless.audio_args.contains("alac") && lossless.audio_args.contains("ipod")
+    assert !lossless.audio_args.contains("-b:a")
+    input.quality = 95
+    assert plan(input).estimated_bytes == lossless.estimated_bytes
+    input.max_bytes = 100000
+    assert plan(input).error != ""
+    input.encoding = ""
+    assert plan(input).audio_args.contains("aac") && plan(input).audio_args.contains("ipod")
+}
+
+test "a movie becomes a complete animation while a photo stays one frame" {
+    let source = Request {
+        kind: .Image, format: "gif", quality: 82, moving: true
+        width: 1080, height: 1920, max_height: 0
+        max_bytes: 0, duration_ms: 2460
+        fps_n: 60, fps_d: 1, sample_rate: 48000, channels: 2
+    }
+    let gif = plan(source)
+    assert gif.error == "" && gif.animation && gif.width == 540 && gif.height == 960
+    assert gif.fps_limit == 20 && gif.audio_args.is_empty()
+    assert !gif.video_args.contains("-frames:v") && gif.video_args.contains("gif")
+    source.max_height = 1440
+    source.fps_n = 10
+    let large = plan(source)
+    assert large.height == 1440 && large.fps_limit == 0
+    source.max_height = 0
+    source.format = "apng"
+    let apng = plan(source)
+    assert apng.animation && apng.height == 1280
+    source.format = "png"
+    let frame = plan(source)
+    assert !frame.animation && frame.video_args.contains("-frames:v")
+    source.moving = false
+    source.format = "apng"
+    assert plan(source).error != ""
+    source.format = "gif"
+    let photo = plan(source)
+    assert !photo.animation && photo.height == 1920 && photo.video_args.contains("-frames:v")
+}
+
+test "subtitle conversion does not require picture or audio details" {
+    let input = Request {
+        kind: .Subtitle, format: "vtt", quality: 82
+        width: 0, height: 0, max_height: 0
+        max_bytes: 0, duration_ms: 0
+        fps_n: 0, fps_d: 1, sample_rate: 0, channels: 0
+    }
+    let subtitles = plan(input)
+    assert subtitles.error == "" && subtitles.subtitle_args.contains("webvtt")
+    assert subtitles.video_args.is_empty() && subtitles.audio_args.is_empty()
+}
+
+test "upload limits keep entire audio tracks and allow measured image fitting" {
+    let source = Request {
+        kind: .Audio, format: "mp3", quality: 95
+        width: 1200, height: 900, max_height: 0
+        max_bytes: 100000, duration_ms: 10000
+        fps_n: 25, fps_d: 1, sample_rate: 48000, channels: 2
+    }
+    let capped = plan(source)
+    assert capped.error == "" && capped.audio_bps == 64000
+    assert capped.audio_args.contains("64000")
+    source.measured_bytes = 115000
+    assert plan(source).audio_bps < capped.audio_bps
+    source.max_bytes = 1000
+    assert plan(source).error != ""
+    source.kind = .Image
+    source.format = "jpg"
+    assert plan(source).video_args.contains("mjpeg")
+    source.format = "png"
+    assert plan(source).video_args.contains("png")
+    source.format = "svg"
+    assert plan(source).error != ""
+}
+
+test "upload dimensions bound both axes and preserve a portrait or landscape picture" {
+    let source = Request {
+        kind: .Image, format: "jpg", quality: 82
+        width: 1600, height: 900, max_height: 600, max_width: 800
+        max_bytes: 0, duration_ms: 0
+        fps_n: 0, fps_d: 1, sample_rate: 0, channels: 0
+    }
+    let landscape = plan(source)
+    assert landscape.width == 800 && landscape.height == 450
+    source.width = 900
+    source.height = 1600
+    let portrait = plan(source)
+    assert portrait.width == 338 && portrait.height == 600
+    source.max_width = 4000
+    source.max_height = 4000
+    let full = plan(source)
+    assert full.width == 900 && full.height == 1600
+}
+
+test "local text jobs distinguish picture recognition from speech" {
+    let source = Request {
+        kind: .Document, format: "txt", quality: 82
+        width: 1200, height: 900, max_height: 0
+        max_bytes: 0, duration_ms: 0
+        fps_n: 0, fps_d: 1, sample_rate: 0, channels: 0
+    }
+    assert plan(source).operation == "text"
+    source.moving = true
+    assert plan(source).error != ""
+    source.channels = 2
+    assert plan(source).operation == "transcribe"
+    source.moving = false
+    assert plan(source).operation == "transcribe"
+    source.channels = 0
+    source.format = "docx"
+    assert plan(source).operation == "text"
+    source.kind = .Archive
+    source.format = "zip"
+    assert plan(source).operation == "archive"
+    source.kind = .Model
+    source.format = "glb"
+    assert plan(source).operation == "mesh"
+}
+
+test "markup uses the text worker without picture dimensions or media encoders" {
+    let input = Request {
+        kind: .Document, format: "md", quality: 82
+        width: 0, height: 0, max_height: 0
+        max_bytes: 0, duration_ms: 0
+        fps_n: 0, fps_d: 1, sample_rate: 0, channels: 0
+    }
+    for id in ["md", "html"] {
+        input.format = id.clone()
+        let output = plan(input)
+        assert output.error == "" && output.operation == "text"
+        assert output.video_args.is_empty() && output.audio_args.is_empty()
+        input.channels = 2
+        assert plan(input).error != ""
+        input.channels = 0
+    }
+}

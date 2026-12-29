@@ -1,0 +1,96 @@
+namespace conversion
+
+// Keep paths and stream mapping in the host. A plan supplies individual
+// arguments so no user text is interpreted as command syntax.
+priv fn picture_args(format: Destination, variant: Encoding, route: Route, quality: u32) -> Vec<str> {
+    let args: Vec<str> = ["-c:v", encoder_for(format, variant, route).to_owned()]
+    if route == .Image {
+        args.push("-frames:v")
+        args.push("1")
+    }
+    if format.id == "jpg" || format.id == "pdf" {
+        // Quantizers run in the opposite direction to percentage quality.
+        let quantizer = std.num.max(2, (3250 - quality * 32) / 100)
+        args.push("-q:v")
+        args.push(std.text.show(quantizer))
+        args.push("-pix_fmt")
+        args.push("yuvj444p")
+    } else if format.id == "webp" {
+        args.push("-quality")
+        args.push(std.text.show(quality))
+    } else if format.id == "avif" {
+        args.push("-cpu-used")
+        args.push(if route == .Animation { "7" } else { "6" })
+        if route == .Image {
+            args.push("-still-picture")
+            args.push("1")
+        }
+        args.push("-crf")
+        args.push(std.text.show((6350 - quality * 55) / 100))
+    } else if format.id == "jxl" {
+        args.push("-distance")
+        args.push(if quality >= 95 { "0" } else if quality >= 82 { "1" } else { "3" })
+        args.push("-effort")
+        args.push("5")
+    } else if format.id == "heic" {
+        args.push("-pix_fmt")
+        args.push("yuv420p")
+        args.push("-preset")
+        args.push("fast")
+        args.push("-crf")
+        args.push(std.text.show((5100 - quality * 43) / 100))
+        args.push("-x265-params")
+        args.push("pools=none:frame-threads=1:log-level=error")
+        args.push("-tag:v")
+        args.push("hvc1")
+        args.push("-f")
+        args.push("mp4")
+    } else if format.id == "psd" {
+        args.push("-pix_fmt")
+        args.push("rgba")
+        args.push("-f")
+        args.push("rawvideo")
+    } else if format.id == "ico" {
+        args.push("-pix_fmt")
+        args.push("rgba")
+    }
+    if route == .Animation {
+        args.push(if format.id == "apng" { "-plays" } else { "-loop" })
+        args.push("0")
+    }
+    args
+}
+
+priv fn audio_args(variant: Encoding, rate: u64, channels: u32) -> Vec<str> {
+    let soundtrack = variant.soundtrack != ""
+    let encoder = if soundtrack { variant.soundtrack.clone() } else { variant.encoder.clone() }
+    let args: Vec<str> = ["-c:a", encoder.clone()]
+    if !soundtrack {
+        for arg in variant.args { args.push(arg.clone()) }
+    }
+    if variant.fixed_quality && variant.audio_bps == 0 { return args }
+    if encoder == "ac3" || encoder == "eac3" || encoder == "mp2" || encoder == "wmav2" {
+        args.push("-ar")
+        args.push("48000")
+    }
+    args.push("-b:a")
+    args.push(std.text.show(rate))
+    if channels > 2 && !variant.fixed_quality {
+        args.push("-ac")
+        args.push("2")
+    }
+    args
+}
+
+priv fn movie_args(format: Destination, variant: Encoding, rate: u64) -> Vec<str> {
+    let args: Vec<str> = ["-c:v", variant.encoder.clone()]
+    if !variant.fixed_quality {
+        args.push("-pix_fmt")
+        args.push("yuv420p")
+        args.push("-b:v")
+        args.push(std.text.show(rate))
+    }
+    for arg in variant.args { args.push(arg.clone()) }
+    for arg in format.muxer_args { args.push(arg.clone()) }
+    args
+}

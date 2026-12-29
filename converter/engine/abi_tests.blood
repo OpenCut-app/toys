@@ -1,0 +1,26 @@
+namespace opencut.convert
+
+test "catalog distinguishes an omitted codec list from an empty one and never truncates JSON" {
+    let small = [42u8; 2]
+    let needed = formats_bytes(b"{}", mut small)
+    assert needed > small.len() && small[0] == 42 && small[1] == 42
+    let storage = std.buf.filled<u8>(needed, 0u8)
+    let room = std.buf.slice_u8_mut(mut storage, 0, needed)
+    assert formats_bytes(b"{}", mut room) == needed
+    let formats: Vec<conversion.Format> = std.json.decode_bytes(room)?
+    assert formats.len() == conversion.available(conversion.Capabilities {}).len()
+    assert formats[1].id == "jpg" && formats[1].suffixes[0].name == "jpeg"
+    assert formats[2].id == "png" && formats[2].encodings[0].fixed_quality
+
+    assert formats_bytes(b"{\"encoders\":[]}", mut small) == 2
+    assert std.bytes.eq(small, b"[]")
+    assert formats_bytes(b"{", mut small) == 0
+}
+
+test "both entry points reject malformed requests without writing partial JSON" {
+    let output = [42u8; 1024]
+    assert plan_bytes(b"{}", mut output) == 0
+    assert formats_bytes(b"{\"sources\":[{\"kind\":\"video\"}]}", mut output) == 0
+    assert formats_bytes(b"{\"sources\":[{\"kind\":\"text\",\"sound\":false}]}", mut output) == 0
+    assert output[0] == 42
+}
