@@ -1,0 +1,16 @@
+node_modules/
+dist/
+raycast-env.d.ts
+assets/convert.wasm
+assets/explorer-selection.exe
+assets/images.cjs
+assets/vtracer_wasm_bg.wasm
+assets/resvg.wasm
+assets/pdfium.wasm
+assets/webp_dec.wasm
+assets/documents.cjs
+assets/models.cjs
+assets/ocr.wasm
+assets/eng.traineddata.gz
+assets/speech/
+assets/THIRD_PARTY_NOTICES.txt

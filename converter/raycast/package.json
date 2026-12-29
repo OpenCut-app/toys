@@ -1,0 +1,108 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "opencut",
+  "type": "module",
+  "title": "OpenCut",
+  "description": "Convert, resize and compress files locally in Raycast.",
+  "icon": "opencut.png",
+  "author": "mazeincoding",
+  "license": "MIT",
+  "private": true,
+  "platforms": [
+    "macOS",
+    "Windows"
+  ],
+  "categories": [
+    "Media",
+    "Productivity"
+  ],
+  "commands": [
+    {
+      "name": "convert-files",
+      "title": "Convert Files",
+      "description": "Convert selected files or choose files to convert. Set the alias to “to” for shortcuts like “to webp”.",
+      "mode": "view",
+      "keywords": [
+        "converter",
+        "to",
+        "image",
+        "video",
+        "audio",
+        "resize",
+        "compress",
+        "pdf",
+        "subtitles",
+        "ocr",
+        "transcript",
+        "3d"
+      ],
+      "arguments": [
+        {
+          "name": "target",
+          "placeholder": "webp, mp4 hevc, wav 24-bit, jpg 2mb",
+          "type": "text",
+          "required": false
+        }
+      ]
+    }
+  ],
+  "preferences": [
+    {
+      "name": "ffmpegFolder",
+      "type": "directory",
+      "title": "FFmpeg Folder",
+      "description": "Optionally choose the folder containing ffmpeg and ffprobe if they are outside your PATH.",
+      "required": false
+    }
+  ],
+  "dependencies": {
+    "@hyzyla/pdfium": "^3.0.1",
+    "@jsquash/webp": "^1.5.0",
+    "@raycast/api": "^2.18.0",
+    "@resvg/resvg-wasm": "^2.6.2",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@visioncortex/vtracer": "^1.1.0",
+    "docx": "9.21.0",
+    "fflate": "0.8.4",
+    "hast-util-from-html": "2.1.0",
+    "hast-util-to-mdast": "10.1.4",
+    "hast-util-to-text": "4.0.5",
+    "jpeg-js": "0.4.4",
+    "mdast-util-gfm": "3.1.0",
+    "mdast-util-to-markdown": "2.2.6",
+    "micromark": "4.0.3",
+    "micromark-extension-gfm": "3.0.0",
+    "pdf-lib": "^1.17.1",
+    "pngjs": "7.0.0",
+    "tesseract.js-core": "6.1.2",
+    "three": "0.188.0",
+    "transcribe-cpp": "0.6.0",
+    "yauzl": "3.4.0"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.2.0",
+    "@types/hast": "3.0.5",
+    "@types/pngjs": "6.0.5",
+    "@types/three": "0.188.0",
+    "@types/yauzl": "3.4.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.0.0",
+    "prettier": "^3.0.0",
+    "typescript": "~6.0.3"
+  },
+  "prettier": {
+    "printWidth": 120
+  },
+  "scripts": {
+    "engine": "cd .. && blood build converter --target wasm32-unknown-unknown --emit cdylib --release --opt s -o raycast/assets/convert.wasm",
+    "assets": "node scripts/build-explorer.mjs && node scripts/build-images.mjs && node scripts/build-speech.mjs",
+    "pretest": "node scripts/build-images.mjs && node scripts/build-speech.mjs",
+    "predev": "npm run assets",
+    "dev": "ray develop",
+    "prebuild": "npm run assets",
+    "build": "ray bundle -o dist/OpenCut.rayext",
+    "typecheck": "tsc --noEmit",
+    "lint": "ray lint",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  }
+}

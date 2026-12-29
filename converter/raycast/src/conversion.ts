@@ -1,0 +1,205 @@
+import { Clipboard, environment, openExtensionPreferences, showInFinder, showToast, Toast } from "@raycast/api";
+import { stat } from "node:fs/promises";
+import { basename } from "node:path";
+import { useEffect, useRef, useState } from "react";
+import { savedSources, convertFiles, inspectFiles, message, remaining, selectionError } from "./batch.ts";
+import { fileCount, formatTitle, type Conversion, type History, type Source } from "./formats.ts";
+import { canReuseSource, createEngine, type Engine } from "./plan.ts";
+import { findTools, localTools, needsMediaTools, MissingTools } from "./probe.ts";
+import { canInstallMediaTools, installMediaTools } from "./downloads.ts";
+import { learn, type Checked, type Job } from "./targets.ts";
+
+interface Context {
+  ffmpegFolder?: string;
+  engine: Engine;
+  history: History;
+  onHistory: (history: History) => Promise<void>;
+  onInvalidSettings: (options: Conversion, files: Source[]) => void;
+}
+
+async function checkSettings(files: Source[], options: Conversion, engine: Engine, fixed: boolean) {
+  if (options.location === "custom") {
+    const exists =
+      options.folder &&
+      (await stat(options.folder).then(
+        (item) => item.isDirectory(),
+        () => false,
+      ));
+    if (!exists) return { ...options, folder: undefined };
+  }
+  for (const file of files) {
+    try {
+      if (!canReuseSource(file, options, files.length)) engine.plan(file, options);
+    } catch (reason) {
+      if (!fixed && (options.height || options.width || options.maxBytes)) return options;
+      throw new Error(`${basename(file.path)} — ${message(reason)}`);
+    }
+  }
+}
+
+export function useConversion({ ffmpegFolder, engine, history, onHistory, onInvalidSettings }: Context) {
+  const active = useRef<AbortController | null>(null);
+  const preferences = useRef(history);
+  const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState<Job>();
+  const [checked, setChecked] = useState<Checked>();
+
+  useEffect(
+    () => () => {
+      active.current?.abort();
+      active.current = null;
+    },
+    [],
+  );
+
+  async function run(job: Job, setup = false) {
+    const { paths, options } = job;
+    if (active.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    active.current = controller;
+    setBusy(true);
+    let toast: Toast | undefined;
+    try {
+      const target = formatTitle(options);
+      const titleText = `Converting to ${target}…`;
+      setRetry(undefined);
+      toast = await showToast({
+        style: Toast.Style.Animated,
+        title: titleText,
+        primaryAction: { title: "Cancel", onAction: () => controller.abort() },
+      });
+      signal.throwIfAborted();
+      const cache = environment.supportPath;
+      if (setup)
+        await installMediaTools(cache, signal, (label) => {
+          if (toast) toast.title = label;
+        });
+      const tools = paths.some((path) => needsMediaTools(path, options))
+        ? await findTools(ffmpegFolder, environment.assetsPath, cache)
+        : localTools(environment.assetsPath, cache);
+      signal.throwIfAborted();
+      const installed = createEngine(engine.wasm, tools.encoders);
+      const batch = await inspectFiles(
+        tools,
+        paths,
+        signal,
+        (progress) => {
+          if (toast && paths.length > 1) toast.message = progress.title;
+        },
+        options,
+      );
+      signal.throwIfAborted();
+      const files = batch.sources;
+      if (
+        !batch.rejected.length &&
+        tools.ffmpeg &&
+        !files.some((file) => file.motionPath && !paths.includes(file.motionPath))
+      )
+        setChecked({ paths, files, engine: installed });
+      const error = selectionError(batch, installed, options);
+      if (error) throw new Error(error);
+      const invalid = await checkSettings(files, options, installed, Boolean(job.requirements));
+      signal.throwIfAborted();
+      if (invalid) {
+        await toast.hide();
+        onInvalidSettings(invalid, files);
+        return;
+      }
+      const results = await convertFiles(tools, installed.plan, batch, options, signal, (progress) => {
+        if (!toast || signal.aborted) return;
+        toast.title = files.length > 1 ? progress.title : titleText;
+        toast.message = progress.detail;
+      });
+      if (active.current !== controller) return;
+
+      const outputs = results.flatMap((result) => (result.output ? [result.output] : []));
+      const skipped = results.filter((result) => result.skipped);
+      const saved = savedSources(results);
+      const left = remaining(batch, results).sources;
+      const failure = results.find((result) => result.error);
+      const notes: string[] = [];
+      if (failure) notes.push(`${basename(failure.source)} — ${failure.error}`);
+      if (outputs.length && !job.requirements) {
+        preferences.current = learn(preferences.current, job, saved, engine.catalog);
+        try {
+          await onHistory(preferences.current);
+        } catch (reason) {
+          notes.push(`Settings weren't saved. ${message(reason)}`);
+        }
+      }
+      let copied = false;
+      const output = outputs[0]?.path ?? (skipped.length === 1 ? skipped[0].source : undefined);
+      if (options.copy && output && !left.length && !signal.aborted) {
+        try {
+          await Clipboard.copy({ file: output });
+          copied = true;
+        } catch (reason) {
+          notes.push(`Copy failed. ${message(reason)}`);
+        }
+      }
+      if (active.current !== controller) return;
+      const pending = left.length ? { ...job, paths: left.map((file) => file.path) } : undefined;
+      setRetry(pending);
+      const reveal = output && {
+        title: process.platform === "win32" ? "Show in Explorer" : "Show in Finder",
+        onAction: () => showInFinder(output),
+      };
+      const unchanged = `Already ${target}`;
+      const title = pending
+        ? `${signal.aborted ? "Cancelled" : "Conversion failed"} · ${saved.size} of ${files.length - skipped.length} converted`
+        : !outputs.length
+          ? copied
+            ? `Copied ${basename(output)}`
+            : unchanged
+          : outputs.length === 1
+            ? (outputs[0].pageCount ?? 0) > 1
+              ? `${copied ? "Saved and copied" : "Saved"} ${outputs[0].pageCount} pages in ${basename(output)}`
+              : `${copied ? "Saved and copied" : "Saved"} ${basename(output)}`
+            : `Converted ${fileCount(outputs.length)} to ${target}`;
+      await showToast({
+        style: pending || notes.length ? Toast.Style.Failure : Toast.Style.Success,
+        title,
+        message:
+          notes.join(" · ") ||
+          (skipped.length && (outputs.length || pending) ? `${fileCount(skipped.length)} unchanged` : undefined),
+        primaryAction: pending
+          ? { title: `Retry ${fileCount(left.length)}`, onAction: () => run(pending) }
+          : reveal || undefined,
+        secondaryAction: pending
+          ? reveal || undefined
+          : output && !copied && outputs.length <= 1
+            ? {
+                title: outputs[0]?.folder ? "Copy Folder" : "Copy File",
+                onAction: () => Clipboard.copy({ file: output }),
+              }
+            : undefined,
+      });
+    } catch (reason) {
+      if (active.current === controller)
+        await showToast({
+          style: Toast.Style.Failure,
+          title: signal.aborted ? "Conversion cancelled" : message(reason),
+          primaryAction:
+            reason instanceof MissingTools
+              ? canInstallMediaTools && !ffmpegFolder && !setup
+                ? { title: "Install Media Tools and Convert", onAction: () => run(job, true) }
+                : { title: "Open Extension Preferences", onAction: openExtensionPreferences }
+              : undefined,
+          secondaryAction:
+            reason instanceof MissingTools && canInstallMediaTools && !ffmpegFolder && !setup
+              ? { title: "Choose FFmpeg Folder", onAction: openExtensionPreferences }
+              : undefined,
+        });
+    } finally {
+      if (active.current === controller) {
+        active.current = null;
+        setBusy(false);
+      } else {
+        await toast?.hide();
+      }
+    }
+  }
+
+  return { busy, run, cancel: () => active.current?.abort(), retry, checked };
+}
