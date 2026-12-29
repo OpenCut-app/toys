@@ -1,0 +1,21 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "foundation"
+      url: "https://github.com/OpenCut-app/core.git"
+      version: "0.1.0"
+      commit: "12cdf9155279b78654f93c5ea2cd2262e313c848"
+      hash: "blake3:1effe7fb8d31cb6616a7a2a8af4bcda893beb87345e6a436d5a9ae19f5010850"
+      path: "foundation"
+    }
+    LockedDep {
+      name: "media"
+      url: "https://github.com/OpenCut-app/core.git"
+      version: "0.1.0"
+      commit: "12cdf9155279b78654f93c5ea2cd2262e313c848"
+      hash: "blake3:33723ead218d186f574f519bc91e48ba05e5e2506e81dc4313ab67a3018ba2d8"
+      path: "media"
+      deps: ["foundation"]
+    }
+  ]
+}

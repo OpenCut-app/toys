@@ -155,7 +155,7 @@ priv fn movie(input: Request, format: Destination, variant: Encoding) -> Plan {
     let centibits = if variant.video_centibits > 0 { variant.video_centibits }
         else if input.quality < 70 { 5u32 } else if input.quality < 90 { 10u32 } else { 20u32 }
     result.audio_bps = sound_rate(input, variant)
-    result.video_bps = encoding.video_bit_rate(result.width * result.height, input.fps_n, input.fps_d, centibits)
+    result.video_bps = media.encoding.video_bit_rate(result.width * result.height, input.fps_n, input.fps_d, centibits)
     if input.max_bytes > 0 {
         // Leave space for the container, packet headers and encoder rate variation.
         let payload_limit = input.max_bytes - input.max_bytes / 20
@@ -163,7 +163,7 @@ priv fn movie(input: Request, format: Destination, variant: Encoding) -> Plan {
         if input.channels > 0 {
             result.audio_bps = std.num.min(result.audio_bps, std.num.max(48000, budget / 5))
         }
-        if budget < result.audio_bps + encoding.MIN_VIDEO_BIT_RATE {
+        if budget < result.audio_bps + media.encoding.MIN_VIDEO_BIT_RATE {
             return Plan { error: "The size limit is too small for the full video. Choose a larger limit." }
         }
         result.video_bps = std.num.min(result.video_bps, budget - result.audio_bps)
@@ -172,7 +172,7 @@ priv fn movie(input: Request, format: Destination, variant: Encoding) -> Plan {
         if input.measured_bytes > input.max_bytes {
             let excess = (input.measured_bytes - payload_limit).saturating_mul(8000)
             let reduction = excess.saturating_add(input.duration_ms - 1) / input.duration_ms
-            result.video_bps = std.num.max(encoding.MIN_VIDEO_BIT_RATE, result.video_bps.saturating_sub(reduction))
+            result.video_bps = std.num.max(media.encoding.MIN_VIDEO_BIT_RATE, result.video_bps.saturating_sub(reduction))
         }
     }
     let payload = (result.video_bps + result.audio_bps) * input.duration_ms / 8000

@@ -12,7 +12,7 @@ Run from `converter/raycast`. Use npm, not Bun: Raycast needs npm's launcher in 
 
 ```sh
 npm ci
-npm run engine     # rebuild assets/convert.wasm after changing Blood sources (needs the Blood SDK pinned in ../workspace.blood and wasm-ld)
+npm run engine     # fetch core and rebuild assets/convert.wasm (needs the Blood SDK pinned in ../workspace.blood and wasm-ld)
 npm test           # needs a full FFmpeg build (libwebp, libx264, AAC, libmp3lame)
 npm run build      # dist/OpenCut.rayext
 npm run typecheck  # after a first build has generated raycast-env.d.ts

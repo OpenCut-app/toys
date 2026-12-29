@@ -2,5 +2,23 @@ Package {
     name: "converter"
     version: "0.1.0"
     caps: []
+    deps: [
+        Dep {
+            name: "foundation"
+            source: .Git {
+                url: "https://github.com/OpenCut-app/core.git"
+                rev: "12cdf9155279b78654f93c5ea2cd2262e313c848"
+                path: "foundation"
+            }
+        }
+        Dep {
+            name: "media"
+            source: .Git {
+                url: "https://github.com/OpenCut-app/core.git"
+                rev: "12cdf9155279b78654f93c5ea2cd2262e313c848"
+                path: "media"
+            }
+        }
+    ]
     ffi: Ffi { symbols: ["oc_convert_*"] }
 }

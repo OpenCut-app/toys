@@ -31,9 +31,10 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh" --version "$version"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
       - run: blood check
-      - run: blood lint --dead
-      - run: blood test
+      - run: blood lint --dead engine
+      - run: blood test engine
       - run: npm --prefix raycast run engine
       - uses: actions/upload-artifact@v4
         with:
