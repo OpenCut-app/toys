@@ -1,15 +1,11 @@
-/// <reference path="../../../raycast/src/tesseract.d.ts" />
-// Text recognition with Tesseract's WebAssembly build, as the Raycast
-// extension's document worker does it. The caller supplies the binary and the
-// English model, so the same code runs in a browser worker and in Node.
 import { gunzipSync } from "fflate";
 import loadOcr from "tesseract.js-core/tesseract-core-simd-lstm.js";
 import type { Bitmap } from "./png.ts";
 
 export async function startOcr(wasmBinary: Uint8Array, model: Uint8Array) {
   const core = await loadOcr({ wasmBinary });
-  // A server may already have undone the model's gzip.
-  core.FS.writeFile("/eng.traineddata", model[0] === 0x1f && model[1] === 0x8b ? gunzipSync(model) : model);
+  const stillGzipped = model[0] === 0x1f && model[1] === 0x8b;
+  core.FS.writeFile("/eng.traineddata", stillGzipped ? gunzipSync(model) : model);
   const reader = new core.TessBaseAPI();
   if (reader.Init("/", "eng", 1) !== 0) throw new Error("Cannot load the text recognition model.");
   return {
@@ -19,8 +15,6 @@ export async function startOcr(wasmBinary: Uint8Array, model: Uint8Array) {
       const pointer = core._malloc(data.length);
       if (!pointer) throw new Error("Not enough memory to read this page.");
       try {
-        // Blend transparent pixels against paper, so a black-on-transparent
-        // screenshot doesn't turn into an entirely black page.
         const pixels = core.HEAPU8.subarray(pointer, pointer + data.length);
         pixels.set(data);
         for (let i = 3; i < data.length; i += 4) {

@@ -2,8 +2,6 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { openPromise } from "yauzl";
 
-// Both supported systems ship bsdtar. Its @archive source passes entries
-// straight to the ZIP writer. No archive member becomes a local path.
 export async function repackZip(source: string, target: string, signal: AbortSignal) {
   const executable =
     process.platform === "win32"
@@ -35,7 +33,6 @@ export async function repackZip(source: string, target: string, signal: AbortSig
   } finally {
     signal.removeEventListener("abort", stop);
   }
-  // Refuse to publish unsafe names, symlinks and conflicting entries.
   const archive = await openPromise(target, { autoClose: false, strictFileNames: true });
   const names = new Set<string>();
   try {

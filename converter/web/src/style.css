@@ -433,7 +433,6 @@ h2 {
   }
 }
 
-/* The file input stays in the tab order; its label shows the focus. */
 #files:focus-visible ~ .pick {
   outline: 3px solid var(--gloss);
   outline-offset: 3px;

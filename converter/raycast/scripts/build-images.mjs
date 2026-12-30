@@ -2,8 +2,6 @@ import { buildSync } from "esbuild";
 import { copyFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-// The larger codecs live outside the command bundle. They are started only
-// for a conversion that needs them, in a cancellable Node worker.
 const { metafile } = buildSync({
   metafile: true,
   entryPoints: { images: "src/image-worker.ts", documents: "src/document-worker.ts", models: "src/model-worker.ts" },
@@ -28,7 +26,6 @@ for (const [source, name] of [
   copyFileSync(join("node_modules", source), join("assets", name));
 }
 
-// Keep the dependencies' notices alongside the distributed JS and WASM.
 const dependencies = new Set([
   "@hyzyla/pdfium",
   "@tesseract.js-data/eng",

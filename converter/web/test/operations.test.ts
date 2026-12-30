@@ -1,8 +1,3 @@
-// The page's own converters against the real libraries: in Node where the
-// library runs there too (markup, PDFium, Tesseract, pdf-lib, vtracer,
-// three.js), and in headless Chrome for what needs a browser (workers, SVG
-// drawing, texture decoding, feature detection), from a Vite build of
-// createOperations alone.
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire, register } from "node:module";
@@ -34,9 +29,6 @@ const web = new URL("../", import.meta.url);
 const modules = new URL("node_modules/", web);
 const require = createRequire(import.meta.url);
 
-// Markup and the FBX writer are the Raycast extension's own files. Their
-// packages resolve to this one's, as the page's build dedupes them, so the
-// tests need no install in ../raycast.
 register(
   "data:text/javascript," +
     encodeURIComponent(`
@@ -49,7 +41,6 @@ register(
       }`),
 );
 
-// GLTFExporter reads its own Blobs with a FileReader, which Node lacks.
 globalThis.FileReader ??= class {
   result: ArrayBuffer | null = null;
   onloadend: (() => void) | null = null;
@@ -74,7 +65,6 @@ const dedupe = [
 
 const words = "Hello from OpenCut";
 
-/** A Letter-size PDF with a line of text on each page. */
 async function textPdf(pages = 1) {
   const document = await PDFDocument.create();
   const font = await document.embedFont(StandardFonts.Helvetica);
@@ -165,7 +155,6 @@ describe("in Node", () => {
     const ocr = await startOcr(...(await ocrFiles()));
     try {
       assert.match(ocr.read(page), /Hello from OpenCut/);
-      // The same page as a picture only: no text layer, so it is recognized.
       const scan = await PDFDocument.create();
       const picture = await scan.embedPng(encodePng(page));
       scan.addPage([612, 792]).drawImage(picture, { x: 0, y: 0, width: 612, height: 792 });
@@ -225,7 +214,6 @@ describe("in Node", () => {
     const glb = await convertModel([new File([obj], "shape.obj"), red], "glb", signal);
     const json = glbJson(new Uint8Array(await glb.arrayBuffer()));
     assert.deepEqual(json.materials[0].pbrMetallicRoughness.baseColorFactor, [1, 0, 0, 1]);
-    // Without its materials, the model keeps its shape.
     assert.ok((await convertModel([new File([obj], "shape.obj")], "stl", signal)).size > 84);
 
     const textured = new File(["newmtl red\nmap_Kd wood.png\n"], "paint.mtl");
@@ -268,14 +256,12 @@ async function loadModel(format: string, data: ArrayBuffer): Promise<Object3D> {
   return new Promise((done, fail) => new USDLoader().parse(data, "", done, fail));
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function glbJson(glb: Uint8Array): any {
   const view = new DataView(glb.buffer, glb.byteOffset);
   assert.equal(view.getUint32(0, true), 0x46546c67, "a GLB file");
   return JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + view.getUint32(12, true))));
 }
 
-// In the browser: the page below only puts createOperations on globalThis.
 type Operations = Awaited<ReturnType<typeof Create>>;
 type Scope = typeof globalThis & { createOperations: typeof Create; operations: Operations };
 
@@ -303,7 +289,6 @@ describe("in a browser", () => {
       publicDir: false,
       logLevel: "silent",
       plugins: [entry],
-      // As the page's own build: the Raycast extension's files use this package's libraries.
       resolve: { dedupe: dedupe },
       build: {
         outDir: out,

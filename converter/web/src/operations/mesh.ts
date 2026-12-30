@@ -1,6 +1,3 @@
-// 3D models converted with three.js, as the Raycast extension's model worker
-// does it. The files the model refers to (materials, textures, buffers) come
-// with it instead of from its folder, and the browser decodes the textures.
 import { LoadingManager, Material, Mesh, MeshStandardMaterial, type MeshPhongMaterial, type Object3D } from "three";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
@@ -27,14 +24,10 @@ const types: Record<ModelFormat, string> = {
   usdz: "model/vnd.usdz+zip",
 };
 
-// A reference is found by its file name among the files given with the
-// model. Anything else (a web address, a missing file) is refused, so a
-// model never makes the browser fetch from elsewhere.
 function resources(files: File[]) {
   const byName = new Map(files.slice(1).map((file) => [file.name.toLowerCase(), file]));
   const urls: string[] = [];
   let budget = maxBytes;
-  /** The file a reference names, if it was given. */
   function local(url: string, allowed: RegExp) {
     const name = decodeURIComponent(url).replaceAll("\\", "/");
     if (!allowed.test(name) || /^[a-z][a-z\d+.-]+:\/\//i.test(name))
@@ -83,7 +76,6 @@ function resources(files: File[]) {
 
 function checkPackage(bytes: Uint8Array) {
   let size = 0;
-  // Read the entries' sizes and methods only: the filter keeps none of them.
   unzipSync(bytes, {
     filter({ originalSize, compression }) {
       size += originalSize;
@@ -107,7 +99,6 @@ async function load(files: File[], { manager, local, loaded }: ReturnType<typeof
       const text = new TextDecoder().decode(bytes);
       const library = /^\s*mtllib\s+([^\r\n]+)/im.exec(text)?.[1].trim();
       if (library) {
-        // Without its materials, the model keeps its shape.
         const mtl = local(library, /\.mtl$/i);
         if (mtl) loader.setMaterials(new MTLLoader(manager).parse(await mtl.text(), ""));
       }
@@ -189,7 +180,6 @@ function meshesOf(scene: Object3D) {
   return meshes;
 }
 
-/** `files` holds the model first, then the files it may refer to by name. */
 export async function convertModel(files: File[], format: ModelFormat, signal: AbortSignal): Promise<Blob> {
   if (!files.length) throw new Error("Choose a 3D model.");
   const assets = resources(files);

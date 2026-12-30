@@ -24,8 +24,6 @@ const units: Record<string, number> = { kb: 1000, mb: 1e6, gb: 1e9, kib: 1024, m
 const invalid = "Paste accepted formats and an optional maximum, like “JPG or PNG under 2 MB”.";
 const unsupported = "Use one maximum file size and optional maximum dimensions for all formats.";
 
-// Resolve the complete media type before treating slashes as list separators.
-// The first compatible writer is the default when no codec was specified.
 const mediaTypes = new Map<string, string[]>([
   ["audio/mpeg", ["mp3"]],
   ["audio/mp4", ["m4a"]],
@@ -65,8 +63,6 @@ const mediaTypes = new Map<string, string[]>([
 ]);
 
 function resolveMedia(catalog: Format[], text: string) {
-  // A comma inside a codecs parameter is part of the constraint. Refuse
-  // unsupported lists as a whole instead of treating a codec as another file.
   return text.replace(
     /\b((?:audio|video|image|text|application|model)\s*\/\s*[\w+-]*(?:\.[\w+-]+)*)(?:\s*;\s*codecs?\s*=\s*(?:"([^"]*)"|([\w.-]+(?:\s*,\s*(?!\w+\s*\/)[\w.-]+)*)))?/g,
     (_: string, media: string, quoted?: string, value?: string) => {
@@ -84,8 +80,6 @@ function resolveMedia(catalog: Format[], text: string) {
   );
 }
 
-// Match complete alternatives, not individual words in surrounding prose.
-// Unknown qualifications must not turn a constrained request into a default.
 function acceptedOutputs(catalog: Format[], text: string) {
   const names = text
     .replace(/^.*?\bas\s+(?:an?\s+)?/, "")
@@ -106,8 +100,6 @@ function acceptedOutputs(catalog: Format[], text: string) {
       if (name.endsWith("s") && !namedOutput(catalog, name) && namedOutput(catalog, name.slice(0, -1)))
         name = name.slice(0, -1);
       const target = parseDestination(catalog, name);
-      // "JPG and PNG" is a list. "MP4 HEVC and AAC" may describe two
-      // streams of one movie. Require an explicit alternative in that case.
       if (target.encoding && list.length > 1) throw new Error("Use “or” between formats with codec settings.");
       const key = outputExtension(target);
       const previous = accepted.get(key);
@@ -117,7 +109,6 @@ function acceptedOutputs(catalog: Format[], text: string) {
     }
   }
   if (!accepted.size) throw new Error(invalid);
-  // JPG already covers .jpeg. A list of .jpg and .jpeg allows just those two.
   return [...accepted.values()].filter((target) => {
     const general = accepted.get(target.format.id);
     if (!target.suffix || !general || general.suffix || general.encoding !== target.encoding) return true;
@@ -125,8 +116,6 @@ function acceptedOutputs(catalog: Format[], text: string) {
   });
 }
 
-// Parse a small set of explicit upload constraints locally. Never retain the
-// pasted text, infer a minimum as a maximum, or pass any of it to FFmpeg.
 export function parseRequirements(catalog: Format[], raw: string): Requirements {
   if (!raw.trim() || raw.length > 4096) throw new Error(invalid);
   let text = raw
@@ -200,8 +189,6 @@ export function forUpload(ranked: Format[], paths: string[], rules: Requirements
       if (encodings.length) choices.push({ ...target, format: { ...format, encodings } });
     }
   }
-  // Among accepted destinations, keep the most originals unchanged.
-  // Ties preserve the usual ranking.
   const counts = new Map<string, number>();
   for (const path of paths) {
     const suffix = extname(path).slice(1).toLowerCase();

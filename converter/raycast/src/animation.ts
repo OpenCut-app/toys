@@ -74,8 +74,6 @@ function parseWebP(data: Buffer) {
   return { frames, width, height, durationMs };
 }
 
-// Each ANMF rectangle contains an independent VP8/VP8L still. Keep its alpha
-// chunk and let FFmpeg's APNG decoder composite the rectangles in order.
 function webpStill(frame: Frame) {
   const vp8x = Buffer.alloc(18);
   vp8x.write("VP8X");

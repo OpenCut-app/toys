@@ -1,5 +1,3 @@
-// Three's file loaders and writers use a small subset of browser image APIs.
-// These adapters run only inside the model worker. No renderer or GPU needed.
 import jpeg from "jpeg-js";
 import { PNG } from "pngjs";
 

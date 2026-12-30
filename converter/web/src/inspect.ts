@@ -1,6 +1,3 @@
-// Reading a file: what it holds, in the planner's terms. Media goes through
-// the backend; markup, PDFs, SVG pictures and 3D models through the page's
-// own converters, chosen by the file's name as the Raycast extension does.
 import type { Streams } from "../../host/engine.ts";
 import { reads, type MediaBackend } from "./backend.ts";
 import { baseName, hintFor, type Hint } from "./names.ts";
@@ -8,13 +5,10 @@ import type { Operations, PageSize } from "./operations/index.ts";
 
 export interface Source extends Streams {
   file: File;
-  /** The file's name without its extension, for the outputs. */
   base: string;
   codec?: string;
   reader?: Hint["reader"];
-  /** The pages of a PDF. */
   pages?: PageSize[];
-  /** An SVG picture, drawn once as PNG pixels for the media backend. */
   pixels?: Blob;
 }
 
@@ -43,8 +37,6 @@ export async function inspect({ backend, operations }: Tools, file: File, signal
   const info = await backend.probe(file, signal);
   const { capabilities } = backend;
   let { video, audio } = info;
-  // A moving picture this backend cannot decode as video, such as an animated
-  // GIF, is still a picture; a stream it cannot decode at all is left out.
   if (video && !video.still && !reads(capabilities, info.container, "video", video.codec))
     video = reads(capabilities, info.container, "image", video.codec) ? { ...video, still: true } : null;
   if (video?.still && !reads(capabilities, info.container, "image", video.codec)) video = null;

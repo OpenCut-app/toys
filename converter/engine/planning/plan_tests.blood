@@ -27,7 +27,6 @@ test "a small video fits the minimum bitrate exactly or rejects an undersized bu
         fps_n: 30, fps_d: 1, sample_rate: 0, channels: 0
     }
     assert plan(input).video_bps == 64_000
-    // Removing the container margin from 8,421 bytes leaves 8,000.
     input.max_bytes = 8421
     let exact = plan(input)
     assert exact.error == "" && exact.video_bps == 64_000
@@ -108,7 +107,6 @@ test "a still plan writes one picture at the requested quality, or within the fo
     input.format = "ico"
     let icon = plan(input)
     assert icon.width == 256 && icon.height == 192 && container_of(icon) == "ico" && picture_of(icon).codec == "png"
-    // A fixed-quality writer is not given a quality to follow.
     assert picture_of(icon).quality == 0 && picture_of(icon).width == 256
     input.format = "avif"
     assert picture_of(plan(input)).codec == "av1" && container_of(plan(input)) == "avif"
@@ -171,7 +169,6 @@ test "a video setting selects both streams and only the supported encodings allo
     let prores = plan(input)
     assert picture_of(prores).codec == "prores" && container_of(prores) == "mov"
     assert sound_of(prores).codec == "pcm_s16le" && prores.audio_bps == 1536000
-    // A fixed profile has no target rate for either stream.
     assert picture_of(prores).bit_rate == 0 && sound_of(prores).bit_rate == 0 && prores.video_bps > 0
     input.quality = 95
     assert plan(input).estimated_bytes == prores.estimated_bytes

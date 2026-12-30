@@ -1,8 +1,5 @@
 namespace conversion
 
-// `container` and the encodings' codecs are what the media backend writes.
-// `assemble` names a host operation that finishes the file: a PDF from JPEG
-// pages, or an SVG traced from PNG pixels.
 priv struct Destination {
     id: str
     route: Route
@@ -13,7 +10,6 @@ priv struct Destination {
     assemble: str = ""
     suffixes: Vec<Suffix> = Vec.new()
     aliases: Vec<str> = Vec.new()
-    // Document writers accept different inputs. Markup has no pages to rasterize.
     sources: Vec<Kind> = Vec.new()
 }
 
@@ -37,7 +33,6 @@ priv fn local() -> Encoding {
     Encoding { fixed_quality: true }
 }
 
-// Some soundtrack codecs only take broadcast sample rates.
 priv fn rate_for(soundtrack: str) -> u32 {
     if soundtrack == "ac3" || soundtrack == "eac3" || soundtrack == "mp2" || soundtrack == "wmav2" { 48000 } else { 0 }
 }
@@ -76,7 +71,6 @@ priv fn catalog() -> Vec<Destination> {
         },
         Destination {
             id: "apng", route: .Image, container: "apng", motion: true
-            // A single frame would be an ordinary PNG.
             encodings: [Encoding { codec: "apng", video: "apng", still: false, size_limit: true, fixed_quality: true }]
         },
         Destination {
@@ -128,7 +122,6 @@ priv fn catalog() -> Vec<Destination> {
                 h264("aac", true),
                 Encoding {
                     codec: "prores", label: "ProRes", shortcuts: ["prores"], video: "prores", audio: "pcm_s16le"
-                    // ProRes 422 HQ has a fixed profile and a 16-bit PCM soundtrack.
                     fixed_quality: true, video_centibits: 350, sample_bits: 16
                 },
             ]
@@ -144,7 +137,6 @@ priv fn catalog() -> Vec<Destination> {
         },
         Destination {
             id: "mpeg", route: .Video, container: "mpeg", suffixes: [equivalent("mpg")]
-            // MPEG-2 video only takes standard frame rates.
             encodings: [Encoding { frame_rate: 30, ..film("mpeg2", "mp2") }]
         },
         Destination { id: "ts", route: .Video, container: "ts", encodings: [h264("aac", false)] },
@@ -211,7 +203,6 @@ priv fn catalog() -> Vec<Destination> {
         Destination { id: "mp2", route: .Audio, container: "mp2", encodings: [Encoding { audio: "mp2", sample_rate: 48000 }] },
         Destination {
             id: "amr", route: .Audio, container: "amr"
-            // AMR narrowband is defined for mono speech at 8 kHz.
             encodings: [Encoding { audio: "amr_nb", fixed_quality: true, audio_bps: 12200, sample_rate: 8000, channels: 1 }]
         },
         Destination {
@@ -230,7 +221,6 @@ priv fn catalog() -> Vec<Destination> {
         Destination { id: "ass", route: .Subtitle, container: "ass", encodings: [Encoding { codec: "ass", subtitle: "ass", fixed_quality: true }] },
         Destination { id: "ttml", route: .Subtitle, container: "ttml", suffixes: [equivalent("dfxp")], encodings: [cues("ttml")] },
         Destination { id: "lrc", route: .Subtitle, container: "lrc", encodings: [cues("subrip")] },
-        // The host runs these itself, without the media backend.
         Destination { id: "docx", route: .Text, encodings: [local()], sources: [.Document] },
         Destination {
             id: "txt", route: .Text, aliases: ["text", "plain text"], encodings: [local()]

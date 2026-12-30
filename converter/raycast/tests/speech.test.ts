@@ -35,8 +35,6 @@ test("only a verified model reaches the cache, even after an interrupted or trun
   assert.equal(await readFile(prior, "utf8"), "incomplete");
 });
 
-// Opt-in release check. Supply a local recording containing English speech.
-// Tests never retrieve weights or upload a sample, even if the cache is wrong.
 const cache = process.env.OPENCUT_SPEECH_CACHE;
 const recording = process.env.OPENCUT_TEST_RECORDING;
 if (cache && recording)

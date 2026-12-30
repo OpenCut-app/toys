@@ -12,8 +12,6 @@ export function checkPixels(width: number, height: number) {
     throw new Error("Choose an image with up to 32 million pixels.");
 }
 
-// Only read the orientation field in the first TIFF directory. The JPEG
-// decoder exposes the bytes following the EXIF marker, including its padding.
 function orientation(exif?: Uint8Array) {
   if (!exif || exif.length < 10) return 1;
   const offset = exif[0] === 0 ? 1 : 0;

@@ -5,10 +5,14 @@ on:
     branches: [main]
     paths:
       - "converter/**"
+      - "lint/**"
+      - "package*.json"
       - ".github/workflows/converter.yml"
   pull_request:
     paths:
       - "converter/**"
+      - "lint/**"
+      - "package*.json"
       - ".github/workflows/converter.yml"
 
 permissions:
@@ -33,8 +37,8 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh" --version "$version"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      # The TypeScript hosts use the media backends from the same core commit.
-      - id: core
+      - name: Give the TypeScript hosts the core commit the engine pins
+        id: core
         run: |
           rev=$(sed -nE 's/^[[:space:]]*rev:[[:space:]]*"([0-9a-f]{40})"[[:space:]]*$/\1/p' engine/package.blood | sort -u)
           test "$(echo "$rev" | wc -l)" -eq 1 && test -n "$rev"

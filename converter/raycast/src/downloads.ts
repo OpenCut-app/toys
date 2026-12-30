@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 
-// Only these public artifacts are fetched. Never send filenames or media.
 export const speechModel = {
   name: "parakeet-unified-en-0.6b-Q8_0.gguf",
   url: "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/843b1b175ace04f5a89d379c79e2518c0d065b25/parakeet-unified-en-0.6b-Q8_0.gguf",
@@ -59,7 +58,6 @@ async function download(
   await pipeline(verifiedBytes(), createWriteStream(path, { flags: "wx" }), { signal });
 }
 
-// Reuse a verified file across a batch as long as it hasn't been replaced or modified.
 let verifiedModel: { path: string; mtime: number; ctime: number; ino: number } | undefined;
 
 export async function ensureSpeechModel(cache: string, signal: AbortSignal, report: DownloadProgress) {
@@ -103,8 +101,7 @@ export async function ensureSpeechModel(cache: string, signal: AbortSignal, repo
   return target;
 }
 
-// Pinned ffmpeg-static builds, installed only through the explicit setup action.
-const builds: Record<string, [number, string, number, string]> = {
+const pinnedFfmpegBuilds: Record<string, [number, string, number, string]> = {
   "win32-x64": [
     29581307,
     "8883a3dffbd0a16cf4ef95206ea05283f78908dbfb118f73c83f4951dcc06d77",
@@ -126,13 +123,13 @@ const builds: Record<string, [number, string, number, string]> = {
 };
 const platform = process.platform === "win32" ? "win32-x64" : process.platform + "-" + process.arch;
 const release = "b6.1.1";
-export const canInstallMediaTools = !!builds[platform];
+export const canInstallMediaTools = !!pinnedFfmpegBuilds[platform];
 export function managedTools(cache: string) {
   return join(cache, "ffmpeg-" + release + "-" + platform);
 }
 
 export async function installMediaTools(cache: string, signal: AbortSignal, report: DownloadProgress) {
-  const build = builds[platform];
+  const build = pinnedFfmpegBuilds[platform];
   if (!build) throw new Error("Choose an FFmpeg folder in extension preferences.");
   await mkdir(cache, { recursive: true });
   const temp = await mkdtemp(join(cache, ".media-"));

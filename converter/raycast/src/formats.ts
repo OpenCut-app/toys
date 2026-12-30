@@ -4,7 +4,6 @@ import type { Encoding, Format, Kind, Streams } from "../../host/engine.ts";
 
 export type { Encoding, Format, Kind } from "../../host/engine.ts";
 
-// Codecs are named in media vocabulary, as the backend reports them.
 export interface Source extends Streams {
   path: string;
   size?: number;
@@ -22,8 +21,6 @@ export interface Destination {
   encoding?: string;
 }
 
-// Count the items to publish, after a Live Photo has become one input.
-// A batch of pages or files makes one PDF in selection order.
 export function outputCount(format: Format, inputs: number) {
   return format.id === "pdf" && inputs > 1 ? 1 : inputs;
 }
@@ -40,8 +37,6 @@ export function outputExtension({ format, suffix }: Destination) {
   return suffix ?? format.id;
 }
 
-// A format name allows conventional spellings. A dotted filename request
-// selects just that extension, even when it is also the canonical ID.
 export function matchingExtensions(output: Destination) {
   const { format, suffix } = output;
   return suffix
@@ -49,8 +44,6 @@ export function matchingExtensions(output: Destination) {
     : [format.id, ...format.suffixes.filter((s) => s.equivalent).map((s) => s.name)];
 }
 
-// Picker rows are names for a destination. Ranking, history and the planner
-// always use the one format underneath them.
 export function outputNames(format: Format, choice?: string): Destination[] {
   return [
     { format },
@@ -114,8 +107,6 @@ export function parseHeight(value: string) {
   return height;
 }
 
-// Only an explicit shortcut can stand on its own. A dotted name requests
-// a file extension, so ".hevc" never writes an MP4.
 function encodingShortcut(catalog: Format[], name: string): Destination | undefined {
   for (const format of catalog) {
     const encoding = format.encodings.find((e) => e.shortcuts.includes(name));
@@ -144,7 +135,6 @@ export function parseTarget(formats: Format[], value = "", fileCount = 1): Targe
   if (target.height && format.kind !== "image" && format.kind !== "video")
     throw new Error(`Cannot resize ${formatTitle(output)}.`);
   if (target.maxBytes) {
-    // A cap can narrow an unspecified codec, but never override a named one.
     const encoding = output.encoding ? encodingFor(output) : format.encodings.find((e) => e.size_limit);
     if (!encoding?.size_limit) {
       const label = encoding?.label ? ` with ${encoding.label}` : "";
@@ -177,8 +167,6 @@ export function readHistory(stored: string | undefined, catalog: Format[]): Hist
   if (!stored) return history;
   try {
     const saved = JSON.parse(stored);
-    // Fold previously separate codec and filename preferences into the
-    // container. The most recent job supplies settings, all supply evidence.
     for (const [key, entry] of Object.entries(saved) as [string, HistoryEntry][]) {
       const destination = namedOutput(catalog, key) ?? encodingShortcut(catalog, key);
       if (!destination || !entry || ![60, 82, 95].includes(entry.quality)) continue;
@@ -201,7 +189,7 @@ export function readHistory(stored: string | undefined, catalog: Format[]): Hist
       };
     }
   } catch {
-    // Invalid preferences should never block a conversion.
+    return history;
   }
   return history;
 }

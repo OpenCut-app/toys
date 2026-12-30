@@ -1,5 +1,3 @@
-// The page: pick files, see what this browser can make of them, convert,
-// download. Plain DOM; every choice comes from the catalog and the offer.
 import { zip } from "fflate";
 import { createCatalog, encodingFor, type Format, type Settings } from "../../host/engine.ts";
 import { createBackend } from "./backend.ts";
@@ -83,8 +81,6 @@ async function start() {
   }
 }
 
-// ---- Files ----
-
 function add(files: Iterable<File>) {
   const added = [...files].map((file): Entry => ({ file, reading: true, controller: new AbortController() }));
   if (!added.length) return;
@@ -95,7 +91,6 @@ function add(files: Iterable<File>) {
   if (converter) for (const entry of added) read(entry);
 }
 
-// One file at a time: decoding several large files at once only competes for memory.
 function read(entry: Entry) {
   reading = reading.then(async () => {
     if (!entries.includes(entry) || !converter) return;
@@ -146,8 +141,6 @@ function renderFiles() {
     }),
   );
 }
-
-// ---- Formats and settings ----
 
 const ready = () => entries.flatMap((entry) => (entry.source ? [entry.source] : []));
 
@@ -235,8 +228,6 @@ function settings(): Settings {
     maxBytes: !ui.limitField.hidden && ui.limit.value.trim() ? parseLimit(ui.limit.value) : undefined,
   };
 }
-
-// ---- Converting ----
 
 function setProgress(fraction: number | undefined) {
   ui.progress.hidden = fraction === undefined;
@@ -334,9 +325,9 @@ async function downloadAll() {
   const saved = results.flatMap((result) => (result.output ? [result.output] : []));
   const files: Record<string, Uint8Array> = {};
   for (const output of saved) files[output.name] = new Uint8Array(await output.blob.arrayBuffer());
-  // Media is compressed already; storing it is as small and much faster.
+  const storedUncompressed = 0;
   const archive = await new Promise<Uint8Array>((resolve, reject) =>
-    zip(files, { level: 0 }, (error, data) => (error ? reject(error) : resolve(data))),
+    zip(files, { level: storedUncompressed }, (error, data) => (error ? reject(error) : resolve(data))),
   );
   const url = URL.createObjectURL(new Blob([archive as Uint8Array<ArrayBuffer>], { type: "application/zip" }));
   const link = element("a", { href: url, download: "converted.zip" });
@@ -345,8 +336,6 @@ async function downloadAll() {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
-
-// ---- Wiring ----
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, attributes: Record<string, string> = {}, text?: string) {
   const node = document.createElement(tag);
@@ -371,7 +360,6 @@ ui.convert.addEventListener("click", run);
 ui.cancel.addEventListener("click", () => running?.abort());
 ui.downloadAll.addEventListener("click", () => downloadAll().catch((error) => status(message(error))));
 
-// The whole window takes a drop, so a near miss never opens the file instead.
 let depth = 0;
 window.addEventListener("dragenter", (event) => {
   if (!event.dataTransfer?.types.includes("Files")) return;

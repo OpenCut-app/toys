@@ -30,8 +30,6 @@ interface Control {
   onSubmit(): void;
 }
 
-// Exercise the actual JSX titles and callbacks without opening Raycast or
-// reading any selected files. Each JSX element returns its own props.
 function mount(paths: string[], clipboard = "") {
   const state: unknown[] = [];
   let editing: unknown[] = [];

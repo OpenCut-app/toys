@@ -25,8 +25,6 @@ async function startOcr() {
       const pointer = core._malloc(data.length);
       if (!pointer) throw new Error("Not enough memory to read this page.");
       try {
-        // Blend transparent pixels against paper, so a black-on-transparent
-        // screenshot doesn't turn into an entirely black page.
         const pixels = core.HEAPU8.subarray(pointer, pointer + data.length);
         pixels.set(data);
         for (let i = 3; i < data.length; i += 4) {

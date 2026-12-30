@@ -16,18 +16,14 @@ pub struct Request {
     duration_ms: u64
     fps_n: u32
     fps_d: u32
-    // The source has a picture of its own, even if it doesn't move.
     picture: bool = false
     sample_rate: u32
     channels: u32
-    // The input streams, as the backend numbered them when it probed the file.
     video_stream: u32 = 0
     audio_stream: u32 = 0
     subtitle_stream: u32 = 0
 }
 
-// The job is what the media backend runs, in media terms. The remaining
-// fields are estimates and decisions the host shows or acts on.
 @derive(std.Json)
 pub struct Plan {
     operation: str = "media"
@@ -42,16 +38,17 @@ pub struct Plan {
     error: str = ""
 }
 
-priv const CLIP_MS: u64 = 5000
+priv const STILL_CLIP_MS: u64 = 5000
 priv const CLIP_FPS: u32 = 30
+priv const WAVEFORM_WIDTH: u32 = 1280
+priv const WAVEFORM_HEIGHT: u32 = 720
+priv const STEREO: u32 = 2
 
 priv fn bound(size: u32, limit: u32) -> u32 {
     if limit == 0 { size } else { std.num.min(size, limit) }
 }
 
-// Fit the limiting axis first. Rounding the other side to a chroma block
-// can still exceed its cap, even when both rectangles have the same aspect.
-priv fn fit_axes(first: u32, other: u32, first_limit: u32, other_limit: u32, step: u32) -> (u32, u32) {
+priv fn fit_limiting_axis_first(first: u32, other: u32, first_limit: u32, other_limit: u32, step: u32) -> (u32, u32) {
     let size = first_limit / step * step
     let divisor = first.to_u64() * step.to_u64()
     let units = (other.to_u64() * size.to_u64() + divisor / 2) / divisor
@@ -63,14 +60,18 @@ priv fn fit(mut result: Plan, input: Request, alignment: u32) {
     let width = bound(input.width, input.max_width)
     let height = bound(input.height, input.max_height)
     if width.to_u64() * input.height.to_u64() < height.to_u64() * input.width.to_u64() {
-        let (w, h) = fit_axes(input.width, input.height, width, height, alignment)
+        let (w, h) = fit_limiting_axis_first(input.width, input.height, width, height, alignment)
         result.width = w
         result.height = h
     } else {
-        let (h, w) = fit_axes(input.height, input.width, height, width, alignment)
+        let (h, w) = fit_limiting_axis_first(input.height, input.width, height, width, alignment)
         result.width = w
         result.height = h
     }
+}
+
+priv fn compressed_pcm_estimate(samples: u64) -> u64 {
+    samples * 16 * 3 / 5
 }
 
 priv fn sound_rate(input: Request, variant: Encoding) -> u64 {
@@ -78,22 +79,23 @@ priv fn sound_rate(input: Request, variant: Encoding) -> u64 {
     if variant.audio_bps > 0 { return variant.audio_bps }
     let samples = input.sample_rate.to_u64() * input.channels.to_u64()
     if variant.sample_bits > 0 { return samples * variant.sample_bits.to_u64() }
-    // Lossless compression depends on the signal. Estimate from the PCM
-    // payload rather than a quality setting the encoder doesn't use.
-    if variant.fixed_quality { return samples * 16 * 3 / 5 }
+    if variant.fixed_quality { return compressed_pcm_estimate(samples) }
     let typical = if input.quality < 70 { 128000u64 } else if input.quality < 90 { 192000u64 } else { 256000u64 }
     if input.channels == 1 { typical / 2 } else { typical }
 }
 
-// Lossy surround is mixed down to stereo. Lossless and fixed formats keep
-// every channel unless the format itself defines the layout.
 priv fn sound_job(input: Request, variant: Encoding, rate: u64) -> media.coding.Audio {
+    let lossy_surround = input.channels > STEREO && !variant.fixed_quality
     media.coding.Audio {
         codec: variant.audio.clone(), stream: input.audio_stream
         bit_rate: if variant.fixed_quality && variant.audio_bps == 0 { 0 } else { rate }
         sample_rate: variant.sample_rate
-        channels: if variant.channels > 0 { variant.channels } else if input.channels > 2 && !variant.fixed_quality { 2 } else { 0 }
+        channels: if variant.channels > 0 { variant.channels } else if lossy_surround { STEREO } else { 0 }
     }
+}
+
+priv fn without_container_margin(bytes: u64) -> u64 {
+    (bytes - bytes / 20).saturating_sub(512)
 }
 
 priv fn audio(input: Request, format: Destination, variant: Encoding) -> Plan {
@@ -101,18 +103,15 @@ priv fn audio(input: Request, format: Destination, variant: Encoding) -> Plan {
     let rate = sound_rate(input, variant)
     if input.max_bytes > 0 {
         if input.duration_ms == 0 { return Plan { error: "Cannot limit audio without a duration." } }
-        // Keep a margin for packet and container overhead, then correct from
-        // the size of the full encode when a codec rounds its target rate.
-        let budget = (input.max_bytes - input.max_bytes / 20).saturating_sub(512)
+        let budget = without_container_margin(input.max_bytes)
         rate = std.num.min(rate, budget * 8000 / input.duration_ms)
         if input.measured_bytes > input.max_bytes {
             rate = rate * budget / input.measured_bytes
         }
         if variant.audio == "mp3" {
-            // MP3 encoders round to a supported bitrate. Round down here.
-            for step in [256000u64, 224000, 192000, 160000, 128000, 112000, 96000, 80000, 64000, 56000, 48000, 40000, 32000] {
-                if rate >= step {
-                    rate = step
+            for supported_mp3_rate in [256000u64, 224000, 192000, 160000, 128000, 112000, 96000, 80000, 64000, 56000, 48000, 40000, 32000] {
+                if rate >= supported_mp3_rate {
+                    rate = supported_mp3_rate
                     break
                 }
             }
@@ -138,12 +137,11 @@ priv fn image(input: Request, format: Destination, variant: Encoding, route: Rou
     }
     if route == .Animation {
         result.animation = true
-        // Keep large clips practical without truncating their timeline.
         let extent = std.num.max(result.width, result.height)
-        let limit = if format.id == "gif" { 960u32 } else { 1280u32 }
-        if input.max_height == 0 && extent > limit {
-            result.width = std.num.max(1, (result.width.to_u64() * limit.to_u64() / extent.to_u64()).to_u32())
-            result.height = std.num.max(1, (result.height.to_u64() * limit.to_u64() / extent.to_u64()).to_u32())
+        let practical_extent = if format.id == "gif" { 960u32 } else { 1280u32 }
+        if input.max_height == 0 && extent > practical_extent {
+            result.width = std.num.max(1, (result.width.to_u64() * practical_extent.to_u64() / extent.to_u64()).to_u32())
+            result.height = std.num.max(1, (result.height.to_u64() * practical_extent.to_u64() / extent.to_u64()).to_u32())
         }
         let fps = if format.id == "gif" { 20u32 } else { 30u32 }
         if input.fps_n.to_u64() > fps.to_u64() * input.fps_d.to_u64() { result.fps_limit = fps }
@@ -160,12 +158,11 @@ priv fn image(input: Request, format: Destination, variant: Encoding, route: Rou
                 result.height = std.num.max(1, (result.height.to_u64() * 256 / extent.to_u64()).to_u32())
             }
         }
-        // Bits per pixel are a rough estimate until the encoder sees the image content.
-        let bits = if input.format == "bmp" || input.format == "tiff" { 24u64 }
+        let estimated_bits_per_pixel = if input.format == "bmp" || input.format == "tiff" { 24u64 }
             else if input.format == "png" { 12u64 }
             else if input.format == "gif" { 7u64 }
             else if input.quality < 70 { 1u64 } else if input.quality < 90 { 2u64 } else { 4u64 }
-        result.estimated_bytes = 128 + result.width.to_u64() * result.height.to_u64() * bits / 8
+        result.estimated_bytes = 128 + result.width.to_u64() * result.height.to_u64() * estimated_bits_per_pixel / 8
     }
     picture.width = result.width
     picture.height = result.height
@@ -187,7 +184,6 @@ priv fn movie(input: Request, format: Destination, variant: Encoding) -> Plan {
     result.audio_bps = sound_rate(input, variant)
     result.video_bps = media.encoding.video_bit_rate(result.width * result.height, input.fps_n, input.fps_d, centibits)
     if input.max_bytes > 0 {
-        // Leave space for the container, packet headers and encoder rate variation.
         let payload_limit = input.max_bytes - input.max_bytes / 20
         let budget = payload_limit * 8000 / input.duration_ms
         if input.channels > 0 {
@@ -197,12 +193,10 @@ priv fn movie(input: Request, format: Destination, variant: Encoding) -> Plan {
             return Plan { error: "The size limit is too small for the full video. Choose a larger limit." }
         }
         result.video_bps = std.num.min(result.video_bps, budget - result.audio_bps)
-        // Two-pass encoders target a mean bitrate. Charge an observed overrun
-        // to the picture without changing the soundtrack or shortening the clip.
         if input.measured_bytes > input.max_bytes {
             let excess = (input.measured_bytes - payload_limit).saturating_mul(8000)
-            let reduction = excess.saturating_add(input.duration_ms - 1) / input.duration_ms
-            result.video_bps = std.num.max(media.encoding.MIN_VIDEO_BIT_RATE, result.video_bps.saturating_sub(reduction))
+            let overrun_charged_to_picture = excess.saturating_add(input.duration_ms - 1) / input.duration_ms
+            result.video_bps = std.num.max(media.encoding.MIN_VIDEO_BIT_RATE, result.video_bps.saturating_sub(overrun_charged_to_picture))
         }
     }
     let payload = (result.video_bps + result.audio_bps) * input.duration_ms / 8000
@@ -237,17 +231,15 @@ pub fn plan(input: Request) -> Plan {
     Plan { error: "This encoding is not supported by the selected format." }
 }
 
-// A movie made from a still picture runs five seconds; one made from sound
-// shows its waveform at 720p. Either way at 30 frames per second.
 priv fn movie_source(input: Request) -> Request {
     let source = input.clone()
     if !input.moving && input.picture {
-        source.duration_ms = CLIP_MS
+        source.duration_ms = STILL_CLIP_MS
         source.fps_n = CLIP_FPS
         source.fps_d = 1
     } else if !input.moving && input.channels > 0 {
-        source.width = 1280
-        source.height = 720
+        source.width = WAVEFORM_WIDTH
+        source.height = WAVEFORM_HEIGHT
         source.fps_n = CLIP_FPS
         source.fps_d = 1
     }

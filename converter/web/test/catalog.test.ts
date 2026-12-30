@@ -1,5 +1,3 @@
-// The page's menu is the engine's answer for the offer: what the backend
-// writes and the operations the page runs, nothing else.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -29,7 +27,6 @@ test("only what the backend writes is offered", { skip: missing }, () => {
   assert.deepEqual(ids("video", true), ["png", "wav", "webm"]);
   assert.deepEqual(ids("image", false), ["png", "webm"]);
   assert.deepEqual(ids("audio", true), ["wav"]);
-  // Nothing the page cannot run: no text, PDFs, traced SVG or 3D models.
   assert.deepEqual([...catalog.outputs({ kind: "markup" }).keys()], []);
 });
 

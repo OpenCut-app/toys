@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare": "npm --prefix ../.. ci --no-audit --no-fund",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",

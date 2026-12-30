@@ -1,6 +1,3 @@
-// PDFs read, rendered and recognized with PDFium and Tesseract, as the
-// Raycast extension's document and image workers do it. The caller opens the
-// library and starts recognition, so this runs in a browser worker and in Node.
 import type { PDFiumLibrary } from "@hyzyla/pdfium";
 import { Document, ImageRun, Packer, PageOrientation, Paragraph, TextRun, type ISectionOptions } from "docx";
 import { checkSize, encodePng, type Bitmap } from "./png.ts";
@@ -8,7 +5,6 @@ import type { PageSize } from "./types.ts";
 
 export type Recognize = (bitmap: Bitmap) => Promise<string>;
 
-// Pages render at twice their size in points, up to 4096 pixels on a side.
 const pageScale = (width: number, height: number) => Math.min(2, 4096 / Math.max(height, width));
 
 export async function pageSizes(library: PDFiumLibrary, data: Uint8Array) {
@@ -77,7 +73,6 @@ function illustration(bitmap: Bitmap, maxWidth: number, maxHeight: number) {
   });
 }
 
-/** The text of every page, as plain text or a Word document; scanned pages are recognized. */
 export async function readPdf(
   library: PDFiumLibrary,
   data: Uint8Array,
@@ -153,7 +148,6 @@ export async function wordDocument(sections: ISectionOptions[]) {
   return new Uint8Array(await Packer.toArrayBuffer(new Document({ creator: "OpenCut", sections })));
 }
 
-/** The text recognized in a picture, as a Word document with one page. */
 export function pictureDocument(text: string) {
   if (!text) throw new Error("No readable text found.");
   return wordDocument([{ children: paragraphs(text) }]);

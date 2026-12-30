@@ -1,5 +1,3 @@
-// Real conversions through the built page in a headless browser: pick a file,
-// choose a format, convert, download, and check the downloaded bytes.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -12,8 +10,7 @@ import { launch, serve } from "./browser.ts";
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const fixture = (name: string) => fileURLToPath(new URL(`../../../../core/media/fixtures/${name}`, import.meta.url));
 
-// Formats this backend never writes, whatever the browser: they must never be offered.
-const never = ["avi", "mpeg", "flv", "asf", "wma", "vob", "ogv", "3gp", "m2ts", "tiff", "psd", "heic", "jxl"];
+const neverWritten = ["avi", "mpeg", "flv", "asf", "wma", "vob", "ogv", "3gp", "m2ts", "tiff", "psd", "heic", "jxl"];
 
 const ascii = (bytes: Uint8Array, start: number, length: number) => String.fromCharCode(...bytes.subarray(start, start + length));
 
@@ -30,7 +27,6 @@ before(async () => {
     return;
   }
   browser = launched.browser;
-  // Served below a path, as on any subdomain or folder: every URL must be relative.
   const served = await serve(dist, "/tools/converter/");
   url = served.url;
   stop = () => served.server.close();
@@ -55,7 +51,6 @@ async function open() {
 
 type Input = { name: string; mimeType: string; buffer: Buffer };
 
-/** Choose files and wait until they are read; the formats offered for them. */
 async function pick(page: Page, ...files: string[] | Input[]) {
   await page.setInputFiles("#files", files.map((file) => (typeof file === "string" ? fixture(file) : file)) as string[] | Input[]);
   await page.waitForFunction(() => !document.querySelector("#file-list")?.textContent?.includes("Reading…"));
@@ -83,7 +78,7 @@ async function download(page: Page, selector: string) {
 
 function offered(t: { diagnostic(message: string): void }, input: string, formats: string[]) {
   t.diagnostic(`${input}: ${formats.join(" ")}`);
-  for (const id of never) assert.ok(!formats.includes(id), `${id.toUpperCase()} is offered for ${input}`);
+  for (const id of neverWritten) assert.ok(!formats.includes(id), `${id.toUpperCase()} is offered for ${input}`);
 }
 
 describe("the built page converts in the browser", { timeout: 600_000 }, () => {
@@ -130,7 +125,6 @@ describe("the built page converts in the browser", { timeout: 600_000 }, () => {
     const view = new DataView(bytes.buffer, bytes.byteOffset);
     assert.equal(view.getUint16(22, true), 2, "two channels");
     assert.equal(view.getUint32(24, true), 44100, "the source's sample rate");
-    // About a second of 16-bit stereo.
     assert.ok(bytes.length > 150_000 && bytes.length < 250_000, `${bytes.length} bytes`);
     assert.deepEqual(errors, []);
   });
@@ -206,7 +200,6 @@ describe("the built page converts in the browser", { timeout: 600_000 }, () => {
     assert.equal(png.name, "picture.png");
     assert.deepEqual([...png.bytes.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
     const view = new DataView(png.bytes.buffer, png.bytes.byteOffset);
-    // The page keeps the picture's shape, at the renderer's density.
     assert.equal(view.getUint32(16) * 48, view.getUint32(20) * 64, "4:3, as the picture was");
     assert.deepEqual(errors, []);
   });

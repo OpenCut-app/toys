@@ -7,8 +7,8 @@ export const liveHint: Hint = { family: "video", cue: "live", from: "live" };
 export type LivePair = { photo: string; movie: string };
 const photoName = /\.(heic|heif|jpe?g)$/i;
 
-// Only a unique companion in the same folder can be a pair. This first
-// pass runs in the form, so use names alone and leave disk I/O to submit.
+const cameraPhotoName = /^IMG[_ -]E?\d+/i;
+
 export function livePairs(paths: readonly string[]) {
   const stems = new Map<string, { photos: string[]; movies: string[] }>();
   const pairs = new Map<string, LivePair>();
@@ -25,8 +25,7 @@ export function livePairs(paths: readonly string[]) {
   for (const { photos, movies } of stems.values()) {
     if (photos.length !== 1 || movies.length !== 1) continue;
     const pair = { photo: photos[0], movie: movies[0] };
-    // A JPEG and a movie exported as e.g. "presentation" are often independent.
-    if (!/\.hei[cf]$/i.test(pair.photo) && !/^IMG[_ -]E?\d+/i.test(basename(pair.photo))) continue;
+    if (!/\.hei[cf]$/i.test(pair.photo) && !cameraPhotoName.test(basename(pair.photo))) continue;
     pairs.set(pair.photo, pair);
     pairs.set(pair.movie, pair);
   }
@@ -50,9 +49,6 @@ async function photoHeader(path: string) {
 
 const identifier = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-// A selected pair can survive a metadata-stripping export. Never use an
-// unselected movie based on the filename alone. Apple's asset UUID must
-// occur in both files for that shortcut.
 export async function inspectMotion(
   photo: string,
   selected: LivePair | undefined,
@@ -88,7 +84,6 @@ export async function inspectMotion(
         return { ...movie, path: photo, motionPath: movie.path };
     } catch {
       signal.throwIfAborted();
-      // A missing/unreadable companion is normal for a standalone photo.
     }
   }
 }

@@ -10,8 +10,6 @@ import {
   type Source,
 } from "./formats.ts";
 
-// An explicit change between conventional suffixes (e.g. .jpeg to .jpg)
-// needs a new filename, but the original bytes can be retained.
 export function canReuseSource(source: Source, options: Conversion, inputs = 1) {
   const { format, width, height, maxBytes, location, reencode } = options;
   if (outputCount(format, inputs) < inputs || location !== "source" || reencode) return false;
@@ -33,14 +31,11 @@ export function canReuseSource(source: Source, options: Conversion, inputs = 1) 
   const { codec, still, audio } = encodingFor(options);
   if (!still && source.kind !== "video") return false;
   if (format.setting && source.sound && audio && source.sound.codec !== audio) return false;
-  // Never treat a matching extension as proof of a requested stream encoding.
   return !codec || source.codec === codec || (!source.codec && !format.setting);
 }
 
 export type { Plan } from "../../host/engine.ts";
 
-// The catalog for this extension. With an offer, menus and plans are limited
-// to what the installed media backend and local converters can produce.
 export function createEngine(wasm: WebAssembly.Module, offer?: Offer) {
   const engine = createCatalog(wasm, offer);
 

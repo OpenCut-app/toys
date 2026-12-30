@@ -16,8 +16,6 @@ const platforms = [
 const host = process.platform + "-" + process.arch;
 if (process.platform === "linux") platforms.push([host, "cpu-vulkan"]);
 
-// npm installs native optional dependencies for the build host only.
-// Include every supported Raycast target even when bundling on another OS.
 async function withPackage(name, consume) {
   const local = "node_modules/" + name;
   const entry = lock[local];
@@ -76,7 +74,6 @@ await Promise.all(
     await mkdir(dir, { recursive: true });
     await withPackage(native, async (folder) => {
       for (const name of await readdir(folder)) {
-        // The Windows CPU backends select the available instruction set at runtime.
         if ((/\.(dll|dylib|so)$/.test(name) && name !== "ggml-vulkan.dll") || name === "licenses")
           await cp(join(folder, name), join(dir, name), { recursive: true });
       }

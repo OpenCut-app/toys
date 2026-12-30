@@ -3,8 +3,6 @@ import { join } from "node:path";
 import { writeFile } from "node:fs/promises";
 import { TranscribeModel } from "transcribe-cpp";
 
-// Run native inference in its own process. Cancellation can then stop an
-// in-flight native call, and a driver failure cannot take down Raycast.
 async function transcribe(modelPath: string, target: string) {
   const library =
     process.platform === "win32"

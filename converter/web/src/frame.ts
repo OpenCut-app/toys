@@ -1,5 +1,3 @@
-// The frame a still picture of a movie keeps: the scoring of the Raycast
-// extension's frame.ts, for a backend that reads Blobs instead of paths.
 import type { MediaBackend } from "./backend.ts";
 import type { Source } from "./inspect.ts";
 
@@ -7,7 +5,8 @@ const width = 64;
 const pixels = width * 36;
 const samples = 96;
 
-// Short clips use frame numbers, so the frame that was scored is the one kept.
+const longRecordingMs = 20000;
+
 export type Frame = { index: number } | { seconds: number };
 
 export function features(gray: Uint8Array) {
@@ -28,7 +27,6 @@ export function features(gray: Uint8Array) {
   const mean = total / pixels;
   const contrast = Math.sqrt(Math.max(0, squares / pixels - mean * mean));
   const detail = Math.min(1, edges / (pixels * 22));
-  // A hard cut to a white slide or black leader should lose to real content.
   const exposure = Math.min(1, mean / 45, (255 - mean) / 35);
   const score = 2 * exposure + visible / pixels + Math.min(1, contrast / 45) + detail;
   return { histogram, score, blank: mean < 12 || mean > 248 };
@@ -48,8 +46,7 @@ async function sample(media: MediaBackend<Blob>, source: Source, signal: AbortSi
 
 export async function representativeFrame(media: MediaBackend<Blob>, source: Source, signal: AbortSignal) {
   const candidates: (ReturnType<typeof features> & { frame: Frame })[] = [];
-  if (source.durationMs > 20000) {
-    // Seek into long recordings instead of decoding minutes or hours of video.
+  if (source.durationMs > longRecordingMs) {
     for (const fraction of [0.5, 0.28, 0.72, 0.13, 0.87, 0.4, 0.6, 0.04, 0.96]) {
       const seconds = Math.round(source.durationMs * fraction) / 1000;
       const [preview] = await sample(media, source, signal, 1, seconds).catch(() => {
@@ -70,7 +67,6 @@ export async function representativeFrame(media: MediaBackend<Blob>, source: Sou
   return pickFrame(candidates);
 }
 
-// Favor the look that recurs through the clip over a single sharp flash.
 export function pickFrame(candidates: (ReturnType<typeof features> & { frame: Frame })[]) {
   const visible = candidates.filter((candidate) => !candidate.blank);
   const pool = visible.length ? visible : candidates;
