@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "prose": {
+      "commit": "9730a8d20bb098cd55c333f7e09a7d602747b813",
+      "computedHash": "a7016019e347269196086ff4e49a26f3108f953658193f3ceaf039b1986966f1",
+      "skillPath": "skills/prose/SKILL.md",
+      "source": "OpenCut-app/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
