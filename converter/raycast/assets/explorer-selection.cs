@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 
 public static class Explorer {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -62,11 +64,19 @@ public static class Explorer {
     }
 
     [STAThread]
-    public static void Main() {
+    public static void Main(string[] args) {
+        Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
+        if (args.Length == 1 && args[0] == "--choose") {
+            Application.EnableVisualStyles();
+            using (var dialog = new OpenFileDialog { Title = "Choose Files", Multiselect = true }) {
+                if (dialog.ShowDialog() == DialogResult.OK)
+                    foreach (string path in dialog.FileNames) Console.WriteLine(path);
+            }
+            return;
+        }
         int front = FrontWindow();
         if (front == 0) return;
         object shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
-        Console.OutputEncoding = new UTF8Encoding(false);
         foreach (string path in Selection(Read(shell, "Windows"), front)) Console.WriteLine(path);
     }
 }

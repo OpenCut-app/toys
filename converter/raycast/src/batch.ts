@@ -1,6 +1,6 @@
 import { availableParallelism } from "node:os";
 import { basename, extname, normalize } from "node:path";
-import { convert, type Output } from "./encode.ts";
+import { convert, extractText, type ExtractedText, type Output } from "./encode.ts";
 import { encodingFor, formatTitle, outputCount, type Conversion, type Source } from "./formats.ts";
 import { canReuseSource, type Engine, type Planner } from "./plan.ts";
 import { livePairs, inspectMotion, wantsMotion } from "./live.ts";
@@ -19,15 +19,22 @@ export interface Failure {
 }
 export type Result =
   | { source: string; output: Output; inputs?: string[]; error?: never; skipped?: never }
+  | (ExtractedText & { output?: never; error?: never; skipped?: never })
   | { source: string; skipped: true; output?: never; error?: never }
   | Failure;
 
-export function savedSources(results: Result[]) {
-  return new Set(results.flatMap((result) => (result.output ? (result.inputs ?? [result.source]) : [])));
+export function convertedSources(results: Result[]) {
+  return new Set(
+    results.flatMap((result) => {
+      if (result.output) return result.inputs ?? [result.source];
+      return "text" in result ? [result.source] : [];
+    }),
+  );
 }
 
 export function alreadyMatches(source: Source, options: Conversion) {
   return (
+    !source.temporary &&
     canReuseSource(source, options) &&
     (!options.suffix || options.suffix === extname(source.path).slice(1).toLowerCase())
   );
@@ -57,12 +64,12 @@ export function batchSize(batch: Batch) {
 }
 
 export function remaining(batch: Batch, results: Result[]): Batch {
-  const saved = savedSources(results);
+  const saved = convertedSources(results);
   for (const result of results) if (result.skipped) saved.add(result.source);
   return { sources: batch.sources.filter((source) => !saved.has(source.path)), rejected: batch.rejected };
 }
 
-function pathKey(path: string) {
+export function pathKey(path: string) {
   return process.platform === "win32" ? normalize(path).toLowerCase() : path;
 }
 
@@ -221,17 +228,13 @@ export async function convertFiles(
       progress({ title, detail: name });
     }
     try {
-      const output = await convert(
-        tools,
-        planner,
-        sources,
-        options,
-        signal,
-        (fraction) => {
-          if (limit === 1) progress({ title, detail: `${name} · ${Math.floor(fraction * 100)}%` });
-        },
-        (detail) => progress({ title, detail }),
-      );
+      const onProgress = (fraction: number) => {
+        if (limit === 1) progress({ title, detail: `${name} · ${Math.floor(fraction * 100)}%` });
+      };
+      const report = (detail: string) => progress({ title, detail });
+      if (options.format.id === "txt")
+        return await extractText(tools, planner, sources[0], options, signal, onProgress, report);
+      const output = await convert(tools, planner, sources, options, signal, onProgress, report);
       return { source, output, inputs: inputs ?? sources.map(({ path }) => path) };
     } catch (error) {
       if (!signal.aborted) return { source, error: message(error) };

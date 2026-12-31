@@ -22,15 +22,32 @@ export function validExample(value: Example) {
   );
 }
 
-export function examples(paths: string[], catalog: Format[], batch: boolean, manual: boolean, at: number) {
+export function examples(
+  paths: string[],
+  catalog: Format[],
+  batch: boolean,
+  manual: boolean,
+  at: number,
+  pasted: ReadonlySet<string> = new Set(),
+) {
   const distinct = new Map<string, Example>();
   const pairs = livePairs(paths);
   for (const path of paths) {
-    const hint = pairs.has(path) ? liveHint : hintFor(path, catalog);
+    const hint = pairs.has(path) ? liveHint : hintFor(path, catalog, pasted.has(path));
     const key = [hint.family, hint.from, hint.cue, batch].join("/");
     distinct.set(key, { ...hint, batch, manual, at });
   }
   return [...distinct.values()];
+}
+
+export function forget(history: History): History {
+  return Object.fromEntries(
+    Object.entries(history).map(([id, entry]) => [id, entry && { ...entry, count: 0, recent: [] }]),
+  );
+}
+
+export function remembers(history: History) {
+  return Object.values(history).some((entry) => entry && (entry.count > 0 || entry.recent?.length));
 }
 
 const day = 86_400_000;
