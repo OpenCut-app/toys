@@ -9,7 +9,6 @@ import {
   Icon,
   List,
   LocalStorage,
-  type LaunchProps,
   openExtensionPreferences,
 } from "@raycast/api";
 import { readFile } from "node:fs/promises";
@@ -24,7 +23,7 @@ import { eligibleFiles, explorerSelection, selectedFiles } from "./selection.ts"
 const HISTORY = "format-preferences";
 
 async function start(signal: AbortSignal) {
-  const { ffmpegFolder } = getPreferenceValues<Preferences>();
+  const { ffmpegFolder, rememberFormats } = getPreferenceValues<Preferences>();
   const [paths, module, stored] = await Promise.all([
     selectedFiles(
       getSelectedFinderItems,
@@ -36,10 +35,17 @@ async function start(signal: AbortSignal) {
   ]);
   const engine = createEngine(module);
   const { accepted, ignored } = eligibleFiles(uniquePaths(paths));
-  return { paths: accepted, ignored, ffmpegFolder, engine, history: readHistory(stored, engine.catalog) };
+  return {
+    paths: accepted,
+    ignored,
+    ffmpegFolder,
+    engine,
+    history: readHistory(stored, engine.catalog),
+    remembering: rememberFormats !== false,
+  };
 }
 
-export default function ConvertFiles({ arguments: args }: LaunchProps<{ arguments: Arguments.ConvertFiles }>) {
+export default function ConvertFiles() {
   const [app, setApp] = useState<Awaited<ReturnType<typeof start>>>();
   const [error, setError] = useState<Error>();
 
@@ -74,12 +80,11 @@ export default function ConvertFiles({ arguments: args }: LaunchProps<{ argument
         />
       </List>
     );
-  if (!app) return <Form isLoading navigationTitle="Convert Files" />;
+  if (!app) return <Form isLoading />;
 
   return (
     <ConvertForm
       {...app}
-      target={args?.target?.trim()}
       onHistory={async (history) => {
         setApp((previous) => previous && { ...previous, history });
         await LocalStorage.setItem(HISTORY, JSON.stringify(history));

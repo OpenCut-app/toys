@@ -11,7 +11,7 @@ import {
   type Source,
 } from "../src/formats.ts";
 import { defaultsFor, hintFor } from "../src/defaults.ts";
-import { rank } from "../src/preference.ts";
+import { forget, rank, remembers } from "../src/preference.ts";
 import { createEngine } from "../src/plan.ts";
 import { eligibleFiles } from "../src/selection.ts";
 import { destinationsFor, selectionFor, learn, makeJob } from "../src/targets.ts";
@@ -115,6 +115,27 @@ test("failed conversions teach nothing and 150 successful photos give one observ
   assert.doesNotMatch(JSON.stringify(history), /private|trip-|family-video/);
   const saved = readHistory(JSON.stringify(history), engine.catalog);
   assert.equal(selectionFor(["a.jpg", "b.jpg"], engine, saved).formats[0].id, "png");
+});
+
+test("where an input came from is a ranking signal: a pasted image ranks Text first, a selected file as before", () => {
+  const shot = "opencut-paste-1/Screenshot.png";
+  const other = "opencut-paste-2/Screenshot (2).png";
+  const menu = (paths: string[], pasted: string[] = [], history: History = {}) =>
+    selectionFor(paths, engine, history, undefined, undefined, new Set(pasted));
+  const ids = (...args: Parameters<typeof menu>) => menu(...args).formats.map((f) => f.id);
+  assert.equal(ids([shot], [shot])[0], "txt");
+  assert.equal(ids([shot, other], [shot, other])[0], "txt");
+  assert.deepEqual(ids([shot]), ids(["Screenshot.png"]));
+  assert.equal(ids([shot])[0], "webp");
+  assert.deepEqual(ids(["photo.jpg", shot], [shot]), ids(["photo.jpg", shot]));
+
+  let history: History = {};
+  for (let i = 0; i < 3; i++) {
+    const job = makeJob(menu([shot], [shot], history), history, "jpg")!;
+    history = learn(history, job, new Set([shot]), engine.catalog);
+  }
+  assert.equal(ids([shot], [shot], history)[0], "jpg");
+  assert.equal(ids(["Screenshot.png"], [], history)[0], "webp");
 });
 
 test("an explicit correction overtakes passive defaults and fades with age", () => {
@@ -520,4 +541,78 @@ test("legacy codec and suffix preferences merge once into the most recent contai
     assert.equal(encodingFor(settingsFor(format, history)).codec, codec);
   }
   assert.deepEqual(readHistory(JSON.stringify(history), engine.catalog), history);
+});
+
+function rememberedChoices(remembering = true) {
+  const shot = "opencut-paste-1/Screenshot.png";
+  let history: History = {};
+  for (const [paths, pasted, choice] of [
+    [[shot], [shot], "jpg"],
+    [["clip.mp4"], [], "gif"],
+  ] as [string[], string[], string][]) {
+    for (let i = 0; i < 3; i++) {
+      const menu = selectionFor(paths, engine, history, undefined, undefined, new Set(pasted));
+      const job = makeJob(menu, history, choice)!;
+      job.options = { ...job.options, quality: 60 };
+      history = learn(history, job, new Set(paths), engine.catalog, Date.now(), remembering);
+    }
+  }
+  return { shot, history };
+}
+const menuIds = (paths: string[], history: History, pasted: string[] = []) =>
+  selectionFor(paths, engine, history, undefined, undefined, new Set(pasted)).formats.map((f) => f.id);
+
+test("with remembering off, past choices don't affect the menu and new ones aren't stored", () => {
+  const { shot, history } = rememberedChoices();
+  assert.equal(menuIds([shot], history, [shot])[0], "jpg");
+  assert.equal(menuIds(["other.mp4"], history)[0], "gif");
+  for (const [paths, pasted] of [
+    [[shot], [shot]],
+    [["other.mp4"], []],
+    [["Screen Recording.mov"], []],
+    [["photo.jpg", "b.png"], []],
+  ] as [string[], string[]][])
+    assert.deepEqual(menuIds(paths, forget(history), pasted), menuIds(paths, {}, pasted));
+
+  const off = rememberedChoices(false).history;
+  assert.equal(remembers(off), false);
+  assert.deepEqual(menuIds([shot], off, [shot]), menuIds([shot], {}, [shot]));
+  assert.equal(
+    settingsFor(
+      engine.catalog.find((f) => f.id === "gif")!,
+      off,
+    ).quality,
+    60,
+  );
+  const job = makeJob(selectionFor(["next.mp4"], engine, history), history, "webm")!;
+  const after = learn(history, job, new Set(["next.mp4"]), engine.catalog, Date.now(), false);
+  for (const id of new Set([...Object.keys(history), ...Object.keys(after)])) {
+    assert.equal(after[id]?.count ?? 0, history[id]?.count ?? 0, id);
+    assert.deepEqual(after[id]?.recent ?? [], history[id]?.recent ?? [], id);
+  }
+});
+
+test("forgetting clears what was remembered, keeps each format's settings and stays forgotten", () => {
+  const { shot, history } = rememberedChoices();
+  assert.equal(remembers(history), true);
+  assert.equal(remembers({}), false);
+  const forgotten = readHistory(JSON.stringify(forget(history)), engine.catalog);
+  assert.equal(remembers(forgotten), false);
+  assert.deepEqual(menuIds([shot], forgotten, [shot]), menuIds([shot], {}, [shot]));
+  assert.deepEqual(menuIds(["other.mp4"], forgotten), menuIds(["other.mp4"], {}));
+  assert.equal(
+    settingsFor(
+      engine.catalog.find((f) => f.id === "jpg")!,
+      forgotten,
+    ).quality,
+    60,
+  );
+  const job = makeJob(selectionFor(["next.mp4"], engine, forgotten), forgotten, "webm")!;
+  const again = learn(forgotten, job, new Set(["next.mp4"]), engine.catalog);
+  assert.deepEqual(
+    Object.entries(again).flatMap(([id, entry]) => (entry?.recent ?? []).map(() => id)),
+    ["webm"],
+  );
+  assert.equal(again.gif?.count, 0);
+  assert.equal(menuIds(["other.mp4"], again)[0], "webm");
 });

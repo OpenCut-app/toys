@@ -2,7 +2,8 @@ import { Clipboard, environment, openExtensionPreferences, showInFinder, showToa
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { useEffect, useRef, useState } from "react";
-import { savedSources, convertFiles, inspectFiles, message, remaining, selectionError } from "./batch.ts";
+import { convertedSources, convertFiles, inspectFiles, message, remaining, selectionError } from "./batch.ts";
+import type { ExtractedText, Output } from "./encode.ts";
 import { fileCount, formatTitle, type Conversion, type History, type Source } from "./formats.ts";
 import { canReuseSource, createEngine, type Engine } from "./plan.ts";
 import { findTools, localTools, needsMediaTools, MissingTools } from "./probe.ts";
@@ -13,12 +14,15 @@ interface Context {
   ffmpegFolder?: string;
   engine: Engine;
   history: History;
+  remembering?: boolean;
   onHistory: (history: History) => Promise<void>;
   onInvalidSettings: (options: Conversion, files: Source[]) => void;
+  isTemporary: (path: string) => boolean;
+  onText: (items: ExtractedText[]) => void;
 }
 
 async function checkSettings(files: Source[], options: Conversion, engine: Engine, fixed: boolean) {
-  if (options.location === "custom") {
+  if (options.location === "custom" && options.format.id !== "txt") {
     const exists =
       options.folder &&
       (await stat(options.folder).then(
@@ -37,12 +41,26 @@ async function checkSettings(files: Source[], options: Conversion, engine: Engin
   }
 }
 
-export function useConversion({ ffmpegFolder, engine, history, onHistory, onInvalidSettings }: Context) {
+export function useConversion({
+  ffmpegFolder,
+  engine,
+  history,
+  remembering = true,
+  onHistory,
+  onInvalidSettings,
+  isTemporary,
+  onText,
+}: Context) {
   const active = useRef<AbortController | null>(null);
   const preferences = useRef(history);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState<Job>();
   const [checked, setChecked] = useState<Checked>();
+  const [last, setLast] = useState<{ job: Job; outputs: Output[] }>();
+
+  useEffect(() => {
+    preferences.current = history;
+  }, [history]);
 
   useEffect(
     () => () => {
@@ -53,7 +71,6 @@ export function useConversion({ ffmpegFolder, engine, history, onHistory, onInva
   );
 
   async function run(job: Job, setup = false) {
-    const { paths, options } = job;
     if (active.current) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -61,6 +78,7 @@ export function useConversion({ ffmpegFolder, engine, history, onHistory, onInva
     setBusy(true);
     let toast: Toast | undefined;
     try {
+      const { paths, options } = job;
       const target = formatTitle(options);
       const titleText = `Converting to ${target}…`;
       setRetry(undefined);
@@ -91,6 +109,7 @@ export function useConversion({ ffmpegFolder, engine, history, onHistory, onInva
       );
       signal.throwIfAborted();
       const files = batch.sources;
+      for (const file of files) if (isTemporary(file.path)) file.temporary = true;
       if (
         !batch.rejected.length &&
         tools.media &&
@@ -114,25 +133,28 @@ export function useConversion({ ffmpegFolder, engine, history, onHistory, onInva
       if (active.current !== controller) return;
 
       const outputs = results.flatMap((result) => (result.output ? [result.output] : []));
+      const texts = results.flatMap((result) => ("text" in result ? [result] : []));
       const skipped = results.filter((result) => result.skipped);
-      const saved = savedSources(results);
+      const converted = convertedSources(results);
       const left = remaining(batch, results).sources;
       const failure = results.find((result) => result.error);
       const notes: string[] = [];
       if (failure) notes.push(`${basename(failure.source)} — ${failure.error}`);
-      if (outputs.length && !job.requirements) {
-        preferences.current = learn(preferences.current, job, saved, engine.catalog);
+      if (converted.size && !job.requirements) {
+        preferences.current = learn(preferences.current, job, converted, engine.catalog, Date.now(), remembering);
         try {
           await onHistory(preferences.current);
         } catch (reason) {
           notes.push(`Settings weren't saved. ${message(reason)}`);
         }
       }
+      if (active.current !== controller) return;
       let copied = false;
       const output = outputs[0]?.path ?? (skipped.length === 1 ? skipped[0].source : undefined);
-      if (options.copy && output && !left.length && !signal.aborted) {
+      const content = texts[0]?.text ?? (output && { file: output });
+      if (options.copy && content && !left.length && !signal.aborted) {
         try {
-          await Clipboard.copy({ file: output });
+          await Clipboard.copy(content);
           copied = true;
         } catch (reason) {
           notes.push(`Copy failed. ${message(reason)}`);
@@ -141,22 +163,33 @@ export function useConversion({ ffmpegFolder, engine, history, onHistory, onInva
       if (active.current !== controller) return;
       const pending = left.length ? { ...job, paths: left.map((file) => file.path) } : undefined;
       setRetry(pending);
+      if (outputs.length) setLast({ job, outputs });
+      if (texts.length) {
+        await toast.hide();
+        if (active.current !== controller) return;
+        onText(texts);
+        if (!pending && !notes.length && !copied) return;
+      }
       const reveal = output && {
         title: process.platform === "win32" ? "Show in Explorer" : "Show in Finder",
         onAction: () => showInFinder(output),
       };
       const unchanged = `Already ${target}`;
       const title = pending
-        ? `${signal.aborted ? "Cancelled" : "Conversion failed"} · ${saved.size} of ${files.length - skipped.length} converted`
-        : !outputs.length
+        ? `${signal.aborted ? "Cancelled" : "Conversion failed"} · ${converted.size} of ${files.length - skipped.length} converted`
+        : texts.length
           ? copied
-            ? `Copied ${basename(output)}`
-            : unchanged
-          : outputs.length === 1
-            ? (outputs[0].pageCount ?? 0) > 1
-              ? `${copied ? "Saved and copied" : "Saved"} ${outputs[0].pageCount} pages in ${basename(output)}`
-              : `${copied ? "Saved and copied" : "Saved"} ${basename(output)}`
-            : `Converted ${fileCount(outputs.length)} to ${target}`;
+            ? "Text copied"
+            : "Text extracted"
+          : !outputs.length
+            ? copied
+              ? `Copied ${basename(output)}`
+              : unchanged
+            : outputs.length === 1
+              ? (outputs[0].pageCount ?? 0) > 1
+                ? `${copied ? "Saved and copied" : "Saved"} ${outputs[0].pageCount} pages in ${basename(output)}`
+                : `${copied ? "Saved and copied" : "Saved"} ${basename(output)}`
+              : `Converted ${fileCount(outputs.length)} to ${target}`;
       await showToast({
         style: pending || notes.length ? Toast.Style.Failure : Toast.Style.Success,
         title,
@@ -201,5 +234,5 @@ export function useConversion({ ffmpegFolder, engine, history, onHistory, onInva
     }
   }
 
-  return { busy, run, cancel: () => active.current?.abort(), retry, checked };
+  return { busy, run, cancel: () => active.current?.abort(), retry, checked, last };
 }

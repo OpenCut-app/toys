@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
-import { copyFile, link, mkdir, mkdtemp, rm, rmdir, stat, unlink } from "node:fs/promises";
-import { homedir } from "node:os";
+import { copyFile, link, mkdir, mkdtemp, readFile, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { representativeFrame, type Frame } from "./frame.ts";
 import {
@@ -28,16 +28,24 @@ export interface Output {
   folder?: boolean;
 }
 
-function destination(source: string, options: Conversion) {
-  switch (options.location) {
-    case "source":
-      return dirname(source);
-    case "downloads":
-      return join(homedir(), "Downloads");
-    case "custom":
-      if (!options.folder) throw new Error("Choose an output folder.");
-      return options.folder;
+function destination(source: Source, options: Conversion) {
+  if (options.location === "custom") {
+    if (!options.folder) throw new Error("Choose an output folder.");
+    return options.folder;
   }
+  if (options.location === "source" && !source.temporary) return dirname(source.path);
+  return join(homedir(), "Downloads");
+}
+
+async function stagingFolder(directory: string) {
+  return mkdtemp(join(directory, ".opencut-")).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR")
+      throw new Error("The output folder is missing. Choose another folder.");
+    if (error.code === "EACCES" || error.code === "EPERM" || error.code === "EROFS")
+      throw new Error("Cannot write to the output folder. Choose another folder.");
+    if (error.code === "ENOSPC") throw new Error("There is no space left in the output folder.");
+    throw error;
+  });
 }
 
 const hardLinksUnsupported = ["EPERM", "ENOTSUP", "EXDEV", "ENOSYS"];
@@ -272,6 +280,44 @@ async function renderLocal(
   return { path: target, size };
 }
 
+export interface ExtractedText {
+  source: string;
+  text: string;
+  directory: string;
+}
+
+export async function extractText(
+  tools: Tools,
+  planner: Planner,
+  source: Source,
+  options: Conversion,
+  signal: AbortSignal,
+  onProgress?: (fraction: number) => void,
+  report?: DownloadProgress,
+): Promise<ExtractedText> {
+  signal.throwIfAborted();
+  const { operation } = planner(source, options);
+  const scratch = await mkdtemp(join(tmpdir(), "opencut-text-"));
+  try {
+    const output = await renderLocal(tools, source, options, operation, scratch, signal, onProgress, report);
+    const text = await readFile(output.path, { encoding: "utf8", signal });
+    return { source: source.path, text: text.replace(/\r?\n$/, ""), directory: destination(source, options) };
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+export async function saveText({ source, text, directory }: ExtractedText) {
+  const scratch = await stagingFolder(directory);
+  try {
+    const staged = join(scratch, "output.txt");
+    await writeFile(staged, text.endsWith("\n") ? text : text + "\n", { flag: "wx" });
+    return await publish(staged, directory, basename(source, extname(source)), "txt");
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
 export async function convert(
   tools: Tools,
   planner: Planner,
@@ -288,16 +334,9 @@ export async function convert(
   const source = sources[0];
   const operation = canReuseSource(source, options, sources.length) ? "duplicate" : planner(source, options).operation;
   for (const input of sources.slice(1)) planner(input, options);
-  const directory = destination(source.path, options);
+  const directory = destination(source, options);
   const extension = outputExtension(options);
-  const scratch = await mkdtemp(join(directory, ".opencut-")).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT" || error.code === "ENOTDIR")
-      throw new Error("The output folder is missing. Choose another folder in Conversion Settings.");
-    if (error.code === "EACCES" || error.code === "EPERM" || error.code === "EROFS")
-      throw new Error("Cannot write to the output folder. Choose another folder in Conversion Settings.");
-    if (error.code === "ENOSPC") throw new Error("There is no space left in the output folder.");
-    throw error;
-  });
+  const scratch = await stagingFolder(directory);
   try {
     const name =
       operation === "archive" && /\.tar\.(gz|bz2|xz|zst)$/i.test(source.path)

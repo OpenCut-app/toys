@@ -69,6 +69,7 @@ export const cues = [
   "scan",
   "animation",
   "live",
+  "pasted",
   "plain",
 ] as const;
 export interface Hint {
@@ -114,7 +115,7 @@ const markupReaders = new Map<string, "html" | "md">([
   [".md", "md"],
 ]);
 
-export function hintFor(path: string, catalog: Format[]): Hint {
+export function hintFor(path: string, catalog: Format[], pasted = false): Hint {
   const suffix = extname(path);
   const reader = markupReaders.get(suffix.toLowerCase());
   if (reader) return { family: "markup", from: reader, cue: "plain" };
@@ -131,7 +132,7 @@ export function hintFor(path: string, catalog: Format[]): Hint {
   const equivalent = match?.suffixes.some((s) => s.name === ext && s.equivalent);
   const from = match && equivalent ? match.id : family === "file" && !match ? "" : ext;
   const name = basename(path, suffix).replace(/[_.-]+/g, " ");
-  return { family, from, cue: cueFor(name, family, from) };
+  return { family, from, cue: pasted && family === "image" ? "pasted" : cueFor(name, family, from) };
 }
 
 export function groupFor(hint: Hint): Family {
@@ -176,6 +177,7 @@ const photoSources = new Set([...rawPhotos, "heic", "heif", "avif", "jfif", "tif
 function imageChoices(inputs: Hint[]) {
   const all = (cue: Hint["cue"]) => inputs.every((i) => i.cue === cue);
   const has = (id: string) => inputs.some((i) => i.from === id);
+  if (all("pasted")) return "txt jpg webp pdf png svg";
   if (!has("pdf") && all("scan")) return "pdf txt jpg png tiff webp";
   if (all("icon"))
     return inputs.every((i) => i.from === "jpg" || i.from === "png") ? "ico png svg webp jpg" : "png ico svg webp jpg";

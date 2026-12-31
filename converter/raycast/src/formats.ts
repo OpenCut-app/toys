@@ -6,6 +6,7 @@ export type { Encoding, Format, Kind } from "../../host/engine.ts";
 
 export interface Source extends Streams {
   path: string;
+  temporary?: boolean;
   size?: number;
   codec?: string;
   contentId?: string;

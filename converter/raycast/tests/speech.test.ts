@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { ensureSpeechModel, speechModel } from "../src/downloads.ts";
 import { createEngine } from "../src/plan.ts";
-import { convert } from "../src/encode.ts";
+import { convert, extractText } from "../src/encode.ts";
 import { settingsFor } from "../src/formats.ts";
 import { findTools, inspect } from "../src/probe.ts";
 
@@ -58,8 +58,12 @@ if (cache && recording)
       { name: "AbortError" },
     );
     assert.deepEqual(await readdir(options.folder), []);
+    const preview = await extractText(tools, engine.plan, source, options, new AbortController().signal);
+    assert.deepEqual(await readdir(options.folder), []);
+    assert.match(preview.text, /[A-Za-z]+/);
     const output = await convert(tools, engine.plan, source, options, new AbortController().signal);
     const text = await readFile(output.path, "utf8");
+    assert.equal(preview.text, text.trimEnd());
     assert.match(text, /[A-Za-z]+/);
     assert.match(output.path, /\.txt$/i);
     if (process.env.OPENCUT_EXPECTED_TEXT)
