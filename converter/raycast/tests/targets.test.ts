@@ -582,7 +582,13 @@ test("with remembering off, past choices don't affect the menu and new ones aren
   const off = rememberedChoices(false).history;
   assert.equal(remembers(off), false);
   assert.deepEqual(menuIds([shot], off, [shot]), menuIds([shot], {}, [shot]));
-  assert.equal(settingsFor(engine.catalog.find((f) => f.id === "gif")!, off).quality, 60);
+  assert.equal(
+    settingsFor(
+      engine.catalog.find((f) => f.id === "gif")!,
+      off,
+    ).quality,
+    60,
+  );
   const job = makeJob(selectionFor(["next.mp4"], engine, history), history, "webm")!;
   const after = learn(history, job, new Set(["next.mp4"]), engine.catalog, Date.now(), false);
   for (const id of new Set([...Object.keys(history), ...Object.keys(after)])) {
@@ -599,7 +605,13 @@ test("forgetting clears what was remembered, keeps each format's settings and st
   assert.equal(remembers(forgotten), false);
   assert.deepEqual(menuIds([shot], forgotten, [shot]), menuIds([shot], {}, [shot]));
   assert.deepEqual(menuIds(["other.mp4"], forgotten), menuIds(["other.mp4"], {}));
-  assert.equal(settingsFor(engine.catalog.find((f) => f.id === "jpg")!, forgotten).quality, 60);
+  assert.equal(
+    settingsFor(
+      engine.catalog.find((f) => f.id === "jpg")!,
+      forgotten,
+    ).quality,
+    60,
+  );
   // Remembering again starts from nothing: one new choice, not the old ones.
   const job = makeJob(selectionFor(["next.mp4"], engine, forgotten), forgotten, "webm")!;
   const again = learn(forgotten, job, new Set(["next.mp4"]), engine.catalog);
