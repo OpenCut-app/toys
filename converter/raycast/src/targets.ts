@@ -23,6 +23,8 @@ export interface Checked {
 
 export interface Job {
   paths: string[];
+  /** Inputs that came from a clipboard image rather than a file on disk. */
+  pasted: ReadonlySet<string>;
   options: Conversion;
   explicit: boolean;
   batch: boolean;
@@ -39,13 +41,14 @@ export function selectionFor(
   history: History = {},
   files?: Source[],
   requirements?: Requirements,
+  pasted: ReadonlySet<string> = new Set(),
 ) {
   const pairs = livePairs(paths);
   const sources = new Map(files?.map((file) => [file.path, file]));
   const hints = paths.flatMap((path) => {
     const pair = pairs.get(path);
     if (pair) return pair.photo === path ? [liveHint] : [];
-    const hint = hintFor(path, engine.catalog);
+    const hint = hintFor(path, engine.catalog, pasted.has(path));
     const source = sources.get(path);
     if (source && hint.family === "file") hint.family = source.kind;
     return [hint];
@@ -78,6 +81,7 @@ export function selectionFor(
   const allowed = requirements && forUpload(ranked, paths, requirements);
   return {
     paths,
+    pasted,
     count: hints.length,
     formats: allowed ? [...new Map(allowed.map(({ format }) => [format.id, format])).values()] : ranked,
     allowed,
@@ -95,7 +99,7 @@ export function makeJob(
   choice?: string,
   settings: Settings = {},
 ): Job | undefined {
-  const { paths, count, requirements } = selection;
+  const { paths, pasted, count, requirements } = selection;
   // A requested format must work for the whole selection. Never substitute
   // a suggestion for an explicit shortcut or run just the compatible files.
   const destinations = destinationsFor(selection, choice);
@@ -111,13 +115,26 @@ export function makeJob(
       : initial.encoding);
   let options = withLimits({ ...initial, format, suffix, encoding }, requirements);
   if (options.copy && outputCount(format, count) > 1) options = { ...options, copy: false };
-  return { paths, options, explicit: Boolean(choice), batch: count > 1, requirements };
+  return { paths, pasted, options, explicit: Boolean(choice), batch: count > 1, requirements };
 }
 
-export function learn(history: History, job: Job, saved: Set<string>, catalog: Format[], now = Date.now()): History {
+// With remembering off, a job still keeps its format's settings, but the
+// choice itself is not recorded and the ranking never sees it.
+export function learn(
+  history: History,
+  job: Job,
+  saved: Set<string>,
+  catalog: Format[],
+  now = Date.now(),
+  remembering = true,
+): History {
   // A website's format restrictions say little about personal preference.
   if (job.requirements) return history;
   const done = job.paths.filter((path) => saved.has(path));
   if (!done.length) return history;
-  return remember(history, job.options, examples(done, catalog, job.batch, job.explicit, now));
+  const picked = remembering ? examples(done, catalog, job.batch, job.explicit, now, job.pasted) : [];
+  const next = remember(history, job.options, picked);
+  if (remembering) return next;
+  const { id } = job.options.format;
+  return { ...next, [id]: { ...next[id]!, count: history[id]?.count ?? 0 } };
 }

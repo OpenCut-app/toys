@@ -1,4 +1,4 @@
-import { Action, ActionPanel, Form, Icon, showToast, Toast, useNavigation } from "@raycast/api";
+import { Action, ActionPanel, Form, Icon, Keyboard, showToast, Toast, useNavigation } from "@raycast/api";
 import { useState } from "react";
 import { message } from "./batch.ts";
 import {
@@ -15,6 +15,7 @@ import type { Planner } from "./plan.ts";
 
 export function Options({
   count,
+  temporaryCount,
   files,
   initial,
   requirements,
@@ -23,6 +24,7 @@ export function Options({
   onApply,
 }: {
   count: number;
+  temporaryCount: number;
   files?: Source[];
   planner: Planner;
   initial: Conversion;
@@ -33,6 +35,7 @@ export function Options({
   const { pop } = useNavigation();
   const { format } = initial;
   const outputs = outputCount(format, count);
+  const hasOriginalFolder = temporaryCount < outputs;
   const [encoding, setEncoding] = useState(
     format.encodings.find((e) => e.codec === initial.encoding)?.codec ?? format.encodings[0].codec,
   );
@@ -97,7 +100,12 @@ export function Options({
         <ActionPanel>
           <Action.SubmitForm title="Convert" icon={Icon.Check} onSubmit={() => submit("convert")} />
           {outputs === 1 && (
-            <Action.SubmitForm title="Convert and Copy" icon={Icon.Clipboard} onSubmit={() => submit("copy")} />
+            <Action.SubmitForm
+              title="Convert and Copy"
+              icon={Icon.Clipboard}
+              shortcut={Keyboard.Shortcut.Common.Copy}
+              onSubmit={() => submit("copy")}
+            />
           )}
           <Action.SubmitForm title="Apply Settings" icon={Icon.Check} onSubmit={() => submit("apply")} />
         </ActionPanel>
@@ -145,10 +153,16 @@ export function Options({
       <Form.Dropdown
         id="destination"
         title="Save to"
-        value={location}
+        value={!hasOriginalFolder && location === "source" ? "downloads" : location}
         onChange={(v) => setLocation(v as Conversion["location"])}
       >
-        <Form.Dropdown.Item value="source" title="Original Folder" icon={Icon.Folder} />
+        {hasOriginalFolder && (
+          <Form.Dropdown.Item
+            value="source"
+            title={temporaryCount ? "Original Folder (Downloads for Screenshots)" : "Original Folder"}
+            icon={Icon.Folder}
+          />
+        )}
         <Form.Dropdown.Item value="downloads" title="Downloads" icon={Icon.Download} />
         <Form.Dropdown.Item value="custom" title="Choose Folder…" icon={Icon.HardDrive} />
       </Form.Dropdown>

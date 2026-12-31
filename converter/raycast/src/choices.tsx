@@ -1,8 +1,11 @@
 import {
   Action,
   ActionPanel,
+  Alert,
   Clipboard,
   Color,
+  confirmAlert,
+  environment,
   Form,
   Icon,
   Keyboard,
@@ -11,17 +14,18 @@ import {
   useNavigation,
 } from "@raycast/api";
 import { basename } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { message, uniquePaths } from "./batch.ts";
+import { message, pathKey, uniquePaths } from "./batch.ts";
+import { readPaste } from "./clipboard.ts";
 import { useConversion } from "./conversion.ts";
+import { hintFor } from "./defaults.ts";
 import {
   fileCount,
   formatTitle,
   formatKeywords,
   outputCount,
   outputExtension,
-  parseTarget,
-  settingsFor,
   type Source,
   type Conversion,
   type History,
@@ -29,8 +33,10 @@ import {
 import { parseRequirements, type Requirements } from "./requirements.ts";
 import { Options } from "./options.tsx";
 import type { Engine } from "./plan.ts";
+import { forget, remembers } from "./preference.ts";
 import { destinationsFor, makeJob, selectionFor, type Settings } from "./targets.ts";
-import { eligibleFiles } from "./selection.ts";
+import { chooseFiles, eligibleFiles } from "./selection.ts";
+import { TextResults } from "./text-results.tsx";
 
 const outputIcons = {
   document: { source: Icon.Document, tintColor: Color.Blue },
@@ -49,37 +55,79 @@ export function warnUnsupported(files: string[]) {
   });
 }
 
+// Probing can narrow a format's list of encoders. Compare the chosen
+// settings, independent of the menu and the one-shot copy action.
+function outputSettings(options: Conversion) {
+  return { ...options, format: options.format.id, copy: false };
+}
+
+// A raw screenshot belongs to its row in the picker. Keep it through edits,
+// conversions and retries, and never delete a file pasted from disk.
+function releaseImages(images: Map<string, () => Promise<void>>, retained?: Set<string>) {
+  for (const [path, dispose] of images) {
+    if (retained?.has(path)) continue;
+    images.delete(path);
+    void dispose().catch(() => {});
+  }
+}
+
 interface Props {
   paths: string[];
   ffmpegFolder?: string;
-  ignored: string[];
   engine: Engine;
   history: History;
-  target?: string;
+  /** Whether past choices rank the menu and new ones are recorded. */
+  remembering?: boolean;
   onHistory: (history: History) => Promise<void>;
 }
 
-export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, history, target, onHistory }: Props) {
+export function ConvertForm({ paths: initial, ffmpegFolder, engine, history, remembering = true, onHistory }: Props) {
   const { push } = useNavigation();
   const [paths, setPaths] = useState(initial);
+  const chooser = useRef<AbortController | null>(null);
+  const [choosing, setChoosing] = useState<"dialog" | "paste">();
+  const temporary = useRef(new Map<string, () => Promise<void>>());
+  const isTemporary = (path: string) => temporary.current.has(pathKey(path));
+  useEffect(() => {
+    const images = temporary.current;
+    return () => {
+      chooser.current?.abort();
+      chooser.current = null;
+      releaseImages(images);
+    };
+  }, []);
   // Updating history after a save must not change any visible selection.
   const [suggestions, setSuggestions] = useState(history);
   const [settings, setSettings] = useState<Settings>({});
   const [upload, setUpload] = useState<{ rules: Requirements; settings: Settings }>();
   const requirements = upload?.rules;
   const [choice, setChoice] = useState<string>();
-  const { busy, run, cancel, retry, checked } = useConversion({
+  const {
+    busy: converting,
+    run,
+    cancel,
+    retry,
+    checked,
+    last,
+  } = useConversion({
     ffmpegFolder,
     engine,
     history,
+    remembering,
     onHistory,
     onInvalidSettings: edit,
+    isTemporary,
+    onText: (items) => push(<TextResults items={items} />),
   });
+  const busy = converting || !!choosing;
   const verified = checked?.paths === paths ? checked : undefined;
-  const selection = useMemo(
-    () => selectionFor(paths, verified?.engine ?? engine, suggestions, verified?.files, requirements),
-    [paths, engine, suggestions, verified, requirements],
-  );
+  // A screenshot is registered before it joins the paths, so the paths
+  // decide which inputs were pasted.
+  const selection = useMemo(() => {
+    const pasted = new Set(paths.filter((path) => temporary.current.has(pathKey(path))));
+    const past = remembering ? suggestions : forget(suggestions);
+    return selectionFor(paths, verified?.engine ?? engine, past, verified?.files, requirements, pasted);
+  }, [paths, engine, suggestions, remembering, verified, requirements]);
   const { count } = selection;
   const destinations = destinationsFor(selection, choice);
   const selected = destinations.some((target) => outputExtension(target) === choice) ? choice : undefined;
@@ -87,12 +135,19 @@ export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, his
   const options = job?.options;
   const canCopy = options && outputCount(options.format, count) === 1;
   const combine = canCopy && count > 1;
+  const outputs =
+    last?.job.paths === paths && options && isDeepStrictEqual(outputSettings(last.job.options), outputSettings(options))
+      ? last.outputs
+      : [];
 
   function edit(initial: Conversion, files?: Source[]) {
     if (!job) return;
+    // A combined output uses the first input's folder.
+    const outputSources = outputCount(initial.format, count) === 1 ? paths.slice(0, 1) : paths;
     push(
       <Options
         count={count}
+        temporaryCount={outputSources.filter(isTemporary).length}
         files={files ?? verified?.files}
         initial={initial}
         requirements={requirements}
@@ -114,18 +169,63 @@ export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, his
   }
 
   function changeFiles(picked: string[]) {
-    if (busy) return;
     const { accepted: next, ignored } = eligibleFiles(uniquePaths(picked));
     if (ignored.length) warnUnsupported(ignored);
     if (paths.length === next.length && paths.every((path, i) => path === next[i])) return;
-    const kept = new Set(next);
-    if (!paths.some((path) => kept.has(path))) {
+    const kept = new Set(next.map(pathKey));
+    releaseImages(temporary.current, kept);
+    if (!paths.some((path) => kept.has(pathKey(path)))) {
       setChoice(undefined);
       setSettings({});
       setUpload(undefined);
     } else if (options?.copy) apply(options);
     setSuggestions(history);
     setPaths(next);
+  }
+
+  async function pickFiles(from: "dialog" | "paste") {
+    if (chooser.current || busy) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    chooser.current = controller;
+    setChoosing(from);
+    try {
+      if (from === "dialog") {
+        const picked = await chooseFiles(environment.assetsPath, signal);
+        if (picked.length && !signal.aborted) changeFiles(picked);
+        return;
+      }
+
+      const pasted = await readPaste(Clipboard.read, signal, paths);
+      if (signal.aborted) return await pasted.dispose?.();
+      if (!pasted.paths.length && pasted.text?.trim() && paths.length) {
+        setUploadRules(pasted.text);
+        return;
+      }
+      if (pasted.dispose) {
+        temporary.current.set(pathKey(pasted.paths[0]), pasted.dispose);
+      } else if (
+        !pasted.paths.length ||
+        pasted.paths.some((path) => {
+          const { family } = hintFor(path, engine.catalog);
+          return family !== "image" && family !== "video";
+        })
+      ) {
+        throw new Error("Paste an image or video. For other files, use the file picker.");
+      }
+      changeFiles([...paths, ...pasted.paths]);
+    } catch (reason) {
+      if (!signal.aborted)
+        await showToast({
+          style: Toast.Style.Failure,
+          title: from === "paste" ? message(reason) : "Couldn’t open the file dialog. Use Add File instead.",
+        });
+    } finally {
+      if (chooser.current === controller) {
+        chooser.current = null;
+        setChoosing(undefined);
+      }
+    }
   }
 
   // Keep a deliberate pick when adding compatible files. If it no longer
@@ -158,48 +258,39 @@ export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, his
 
   const pasteAction = (
     <Action
-      title="Paste Upload Requirements"
+      title="Paste Image or Video"
       icon={Icon.Clipboard}
       shortcut={{
         Windows: { modifiers: ["ctrl"], key: "v" },
         macOS: { modifiers: ["cmd"], key: "v" },
       }}
-      onAction={pasteRequirements}
+      onAction={() => pickFiles("paste")}
     />
   );
   const clearAction = requirements && (
     <Action title="Clear Upload Requirements" icon={Icon.XMarkCircle} onAction={() => setUpload(undefined)} />
   );
 
-  // Only an exact match on the entire launch selection may run unattended.
-  const shortcut = useRef(target);
-  useEffect(() => {
-    if (!shortcut.current || !paths.length) return;
-    const raw = shortcut.current;
-    shortcut.current = undefined;
+  // Start the menu fresh. Settings chosen for each format are kept.
+  async function forgetFormats() {
+    const confirmed = await confirmAlert({
+      title: "Forget your formats?",
+      message: "Convert to goes back to its usual order. Settings for each format are kept.",
+      primaryAction: { title: "Forget", style: Alert.ActionStyle.Destructive },
+    });
+    if (!confirmed) return;
+    const next = forget(history);
+    setSuggestions(next);
     try {
-      let parsed;
-      try {
-        parsed = parseTarget(engine.catalog, raw, count);
-      } catch (error) {
-        if (!/[\s,/<≤]/.test(raw)) throw error;
-        setUploadRules(raw);
-        return;
-      }
-      const { format, ...limits } = parsed;
-      if (!format) return;
-      const requested = { ...settingsFor(format, history), ...limits };
-      const name = outputExtension(requested);
-      const next = makeJob(selection, history, name, { [format.id]: requested });
-      if (!next) throw new Error(`Choose a different format for ${fileCount(paths.length)}.`);
-      const autoRun = !ignored.length && paths === initial;
-      setChoice(name);
-      setSettings({ [format.id]: { ...requested, copy: !autoRun && requested.copy } });
-      if (autoRun) void run(next);
+      await onHistory(next);
+      await showToast({ style: Toast.Style.Success, title: "Forgot your formats" });
     } catch (reason) {
-      void showToast({ style: Toast.Style.Failure, title: message(reason) });
+      await showToast({ style: Toast.Style.Failure, title: "Couldn’t forget your formats", message: message(reason) });
     }
-  }, [selection, engine, history, paths, initial, ignored, count, run]);
+  }
+  const forgetAction = remembers(history) && (
+    <Action title="Forget My Formats" icon={Icon.Trash} style={Action.Style.Destructive} onAction={forgetFormats} />
+  );
 
   const formatField = options && (
     <Form.Dropdown
@@ -239,12 +330,15 @@ export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, his
 
   return (
     <Form
-      navigationTitle="Convert Files"
       isLoading={busy}
       actions={
         busy ? (
           <ActionPanel>
-            <Action title="Cancel Conversion" icon={Icon.Stop} onAction={cancel} />
+            <Action
+              title={choosing === "paste" ? "Cancel Paste" : choosing ? "Cancel Selection" : "Cancel Conversion"}
+              icon={Icon.Stop}
+              onAction={choosing ? () => chooser.current?.abort() : cancel}
+            />
           </ActionPanel>
         ) : job && options ? (
           <ActionPanel>
@@ -262,12 +356,27 @@ export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, his
                 return run(job);
               }}
             />
-            {canCopy && !options.copy && (
+            {canCopy && !options.copy && !outputs.length && (
               <Action.SubmitForm
                 title="Convert and Copy"
                 icon={Icon.Clipboard}
+                shortcut={Keyboard.Shortcut.Common.Copy}
                 onSubmit={() => run({ ...job, options: { ...options, copy: true } })}
               />
+            )}
+            {outputs.length === 1 && (
+              <Action.CopyToClipboard
+                title={`Copy ${basename(outputs[0].path)}`}
+                content={{ file: outputs[0].path }}
+                shortcut={Keyboard.Shortcut.Common.Copy}
+              />
+            )}
+            {outputs.length > 1 && (
+              <ActionPanel.Submenu title="Copy Converted File" icon={Icon.Clipboard}>
+                {outputs.map(({ path }) => (
+                  <Action.CopyToClipboard key={path} title={basename(path)} content={{ file: path }} />
+                ))}
+              </ActionPanel.Submenu>
             )}
             <Action
               title="Conversion Settings"
@@ -277,6 +386,7 @@ export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, his
             />
             {clearAction}
             {pasteAction}
+            <Action title="Paste Upload Requirements" icon={Icon.Text} onAction={pasteRequirements} />
             {retry &&
               retry.requirements === requirements &&
               outputExtension(retry.options) === outputExtension(options) &&
@@ -288,13 +398,15 @@ export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, his
                   onAction={() => run(retry)}
                 />
               )}
+            {forgetAction}
           </ActionPanel>
-        ) : requirements ? (
+        ) : (
           <ActionPanel>
-            {clearAction}
+            {clearAction ?? <Action title="Choose Files" icon={Icon.Folder} onAction={() => pickFiles("dialog")} />}
             {pasteAction}
+            {forgetAction}
           </ActionPanel>
-        ) : undefined
+        )
       }
     >
       {longList && formatField}
@@ -308,8 +420,11 @@ export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, his
         storeValue={false}
         autoFocus={!paths.length}
         error={error}
-        onChange={changeFiles}
+        onChange={(picked) => {
+          if (!busy) changeFiles(picked);
+        }}
       />
+      {!paths.length && <Form.Description title="Tip" text="Paste an image or video" />}
       {!longList && formatField}
     </Form>
   );

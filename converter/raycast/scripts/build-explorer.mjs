@@ -8,7 +8,9 @@ if (process.platform === "win32") {
     [
       "/nologo",
       "/optimize+",
+      "/target:winexe",
       "/platform:anycpu",
+      "/reference:System.Windows.Forms.dll",
       `/out:${join("assets", "explorer-selection.exe")}`,
       join("assets", "explorer-selection.cs"),
     ],

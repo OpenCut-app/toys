@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import {
   alreadyMatches,
-  savedSources,
+  convertedSources,
   convertFiles,
   inspectFiles,
   selectionError,
@@ -530,7 +530,7 @@ test("one PDF follows selection order across folders and has one budget for the 
   assert.equal(document.folder, undefined);
   assert.equal(document.pageCount, 3);
   assert.equal(await readFile(join(dir, "z.pdf"), "utf8"), "existing");
-  assert.deepEqual([...savedSources(first)], pictures);
+  assert.deepEqual([...convertedSources(first)], pictures);
   assert.equal(remaining(batch, first).sources.length, 0);
   const pdf = await PDFDocument.load(await readFile(document.path));
   assert.deepEqual(
@@ -574,7 +574,7 @@ test("one PDF includes existing documents in order, preserving untouched pages a
   assert.ok(output, results[0].error ?? "Missing combined PDF");
   assert.equal(output.path, join(dir, "last (2).pdf"));
   assert.equal(output.pageCount, 3);
-  assert.deepEqual([...savedSources(results)], paths);
+  assert.deepEqual([...convertedSources(results)], paths);
   assert.deepEqual(remaining(batch, results).sources, []);
   const merged = await inspect(tools, output.path);
   const text = await convert(tools, planner, merged, options("txt"), signal);
@@ -629,7 +629,7 @@ test("JPEG aliases and unchanged same-format files are skipped, needed edits sti
   const results = await convertFiles(tools, planner, batch, target, signal, () => {});
   assert.equal(results[0].skipped, true);
   assert.ok(results[1].output);
-  assert.deepEqual([...savedSources(results)], [photo]);
+  assert.deepEqual([...convertedSources(results)], [photo]);
   assert.deepEqual(remaining(batch, results).sources, []);
   assert.deepEqual(await readdir(dir), ["already.JPEG"]);
   assert.deepEqual(await readFile(jpeg), before);
@@ -758,13 +758,13 @@ test("Live Photo pairs convert the motion once, regardless of selection order", 
     assert.equal(selectionError(batch, engine, job.options), undefined);
     const results = await convertFiles(tools, planner, batch, job.options, signal, () => {});
     assert.equal(results.length, 1);
-    assert.deepEqual(savedSources(results), new Set(paths));
+    assert.deepEqual(convertedSources(results), new Set(paths));
     assert.deepEqual(remaining(batch, results), { sources: [], rejected: [] });
     const clip = await inspect(tools, results[0].output!.path);
     assert.equal(clip.picture?.width, 320);
     assert.ok(clip.durationMs >= 1800 && clip.durationMs <= 2200);
     if (format === "gif") {
-      const history = learn({}, job, savedSources(results), engine.catalog);
+      const history = learn({}, job, convertedSources(results), engine.catalog);
       assert.equal(selectionFor(paths, engine, history).formats[0].id, "gif");
       assert.equal(selectionFor([photo], engine, history).formats[0].id, "webp");
     }

@@ -19,11 +19,11 @@
   "commands": [
     {
       "name": "convert-files",
-      "title": "Convert Files",
-      "description": "Convert selected files or choose files to convert. Set the alias to “to” for shortcuts like “to webp”.",
+      "title": "Converter",
+      "description": "Choose files or paste an image or video, then pick a format.",
       "mode": "view",
       "keywords": [
-        "converter",
+        "files",
         "to",
         "image",
         "video",
@@ -35,14 +35,6 @@
         "ocr",
         "transcript",
         "3d"
-      ],
-      "arguments": [
-        {
-          "name": "target",
-          "placeholder": "webp, mp4 hevc, wav 24-bit, jpg 2mb",
-          "type": "text",
-          "required": false
-        }
       ]
     }
   ],
@@ -52,6 +44,15 @@
       "type": "directory",
       "title": "FFmpeg Folder",
       "description": "Optionally choose the folder containing ffmpeg and ffprobe if they are outside your PATH.",
+      "required": false
+    },
+    {
+      "name": "rememberFormats",
+      "type": "checkbox",
+      "title": "Formats",
+      "label": "Remember my formats",
+      "description": "Put the formats you pick most often first.",
+      "default": true,
       "required": false
     }
   ],

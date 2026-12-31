@@ -7,6 +7,8 @@ export type { Encoding, Format, Kind } from "../../host/engine.ts";
 // Codecs are named in media vocabulary, as the backend reports them.
 export interface Source extends Streams {
   path: string;
+  /** A temporary input has no permanent original to reuse or save beside. */
+  temporary?: boolean;
   size?: number;
   codec?: string;
   contentId?: string;
