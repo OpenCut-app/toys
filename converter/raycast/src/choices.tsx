@@ -62,7 +62,6 @@ interface Props {
 export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, history, target, onHistory }: Props) {
   const { push } = useNavigation();
   const [paths, setPaths] = useState(initial);
-  // Updating history after a save must not change any visible selection.
   const [suggestions, setSuggestions] = useState(history);
   const [settings, setSettings] = useState<Settings>({});
   const [upload, setUpload] = useState<{ rules: Requirements; settings: Settings }>();
@@ -128,8 +127,6 @@ export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, his
     setPaths(next);
   }
 
-  // Keep a deliberate pick when adding compatible files. If it no longer
-  // fits, tell the user what changed. A temporary upload rule can be cleared.
   useEffect(() => {
     if (choice && !selected && !requirements && options) {
       setChoice(undefined);
@@ -143,8 +140,6 @@ export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, his
   }, [choice, selected, requirements, options, verified]);
 
   function setUploadRules(raw: string) {
-    // Keep edits within this upload. Clearing it restores the whole previous
-    // set of choices, including settings the site temporarily ruled out.
     setUpload({ rules: parseRequirements(engine.catalog, raw), settings });
   }
 
@@ -171,7 +166,6 @@ export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, his
     <Action title="Clear Upload Requirements" icon={Icon.XMarkCircle} onAction={() => setUpload(undefined)} />
   );
 
-  // Only an exact match on the entire launch selection may run unattended.
   const shortcut = useRef(target);
   useEffect(() => {
     if (!shortcut.current || !paths.length) return;
@@ -226,7 +220,6 @@ export function ConvertForm({ paths: initial, ignored, ffmpegFolder, engine, his
       ))}
     </Form.Dropdown>
   );
-  // Keep the destination within reach even if the native picker expands to 150 rows.
   const longList = paths.length > 5;
   const error =
     !paths.length || job

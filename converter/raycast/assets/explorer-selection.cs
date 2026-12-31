@@ -23,7 +23,6 @@ public static class Explorer {
         return 0;
     }
 
-    // Windows 11 tabs share a top-level HWND. Each shell browser has its own child window.
     [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IServiceProvider { IOleWindow QueryService(ref Guid service, ref Guid iid); }
     [ComImport, Guid("00000114-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -33,11 +32,10 @@ public static class Explorer {
         var shellBrowser = new Guid("000214E2-0000-0000-C000-000000000046");
         var iid = typeof(IOleWindow).GUID;
         var browser = ((IServiceProvider)tab).QueryService(ref shellBrowser, ref iid);
-        // The active tab is first in z-order, even when inactive tabs report visibility.
-        return browser.GetWindow() == FindWindowEx(new IntPtr(window), IntPtr.Zero, "ShellTabWindowClass", null);
+        var firstInZOrder = FindWindowEx(new IntPtr(window), IntPtr.Zero, "ShellTabWindowClass", null);
+        return browser.GetWindow() == firstInZOrder;
     }
 
-    // Use the built-in Shell automation interface without a separate interop assembly.
     static object Read(object target, string member, params object[] args) {
         return target.GetType().InvokeMember(member, BindingFlags.InvokeMethod | BindingFlags.GetProperty,
             null, target, args);

@@ -1,0 +1,14 @@
+{
+  "name": "opencut-toys",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
+    "lint": "node lint/comments.mjs"
+  },
+  "devDependencies": {
+    "@typescript-eslint/parser": "8.76.0",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3"
+  }
+}

@@ -1,7 +1,5 @@
 namespace opencut.convert
 
-/// An omitted media report or operation list permits everything; an empty
-/// one permits nothing. The returned formats suit every supplied source.
 @export("oc_convert_formats")
 pub fn formats_bytes(request: [u8], mut output: [u8]) -> u64 {
     let inputs: conversion.Query = try { std.json.decode_bytes(request)? } catch {

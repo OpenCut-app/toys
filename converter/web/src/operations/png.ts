@@ -1,5 +1,3 @@
-// RGBA pixels as a PNG file, without a canvas: the same code runs in a
-// worker, on the page and in Node's tests.
 import { zlibSync } from "fflate";
 
 export interface Bitmap {
@@ -35,8 +33,9 @@ export function encodePng({ data, width, height }: Bitmap): Uint8Array<ArrayBuff
   const view = new DataView(header.buffer);
   view.setUint32(0, width);
   view.setUint32(4, height);
-  header.set([8, 6], 8); // 8-bit RGBA
-  // Each row starts with filter type 0 (none).
+  const bitDepth = 8;
+  const rgbaColorType = 6;
+  header.set([bitDepth, rgbaColorType], 8);
   const rows = new Uint8Array((width * 4 + 1) * height);
   for (let y = 0; y < height; y++) rows.set(data.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1);
   const parts = [

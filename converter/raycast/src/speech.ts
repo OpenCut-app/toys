@@ -8,9 +8,6 @@ import type { Source } from "./formats.ts";
 import { MissingTools, type Tools } from "./probe.ts";
 import { ensureSpeechModel, type DownloadProgress } from "./downloads.ts";
 
-// The packaged Windows host may run Node from WindowsApps, where starting a
-// second copy is denied. Use the same entry point and streams in a thread
-// when the host cannot spawn itself. Inference still runs off the UI thread.
 async function startRecognizer(entry: string, model: string, target: string) {
   try {
     const child = spawn(process.execPath, [entry, model, target], {
@@ -62,9 +59,8 @@ export async function transcript(
   report("Transcribing speech…");
   const recognizer = await startRecognizer(join(tools.assets, "speech", "dist", "speech.cjs"), model, target);
   const decoder = new AbortController();
-  // The recognizer reads mono 16 kHz float samples.
-  const sound = { stream: source.sound.index, sample_rate: 16000, channels: 1 };
-  const decoded = Readable.from(tools.media.samples(source.path, sound, decoder.signal));
+  const recognizerInput = { stream: source.sound.index, sample_rate: 16000, channels: 1 };
+  const decoded = Readable.from(tools.media.samples(source.path, recognizerInput, decoder.signal));
 
   const stop = () => {
     decoder.abort();

@@ -1,17 +1,11 @@
-// The page and its converter workers exchange one task, any number of
-// progress reports and one result or error. A fresh worker runs each task,
-// as the Raycast extension does, so cancelling is terminating it.
-
 type Reply = { progress: number } | { result: unknown } | { error: string };
 
-/** In a worker: one of this site's own files, such as a WebAssembly binary. */
 export async function fetchBytes(url: string) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("This page could not load the converter's files. Reload it and try again.");
   return new Uint8Array(await response.arrayBuffer());
 }
 
-/** In a worker: answer each task with `handle`. */
 export function respond<Task>(handle: (task: Task, progress: (fraction: number) => void) => Promise<unknown>) {
   const reply = (message: Reply) => self.postMessage(message);
   self.onmessage = ({ data }: MessageEvent<Task>) => {
@@ -22,7 +16,6 @@ export function respond<Task>(handle: (task: Task, progress: (fraction: number) 
   };
 }
 
-/** On the page: run one task in a new worker. */
 export function run<T>(start: () => Worker, task: unknown, signal: AbortSignal, progress?: (fraction: number) => void) {
   signal.throwIfAborted();
   const worker = start();

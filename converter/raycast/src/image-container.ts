@@ -1,8 +1,6 @@
 import { imageTask } from "./images.ts";
 import type { Plan } from "./plan.ts";
 
-// The media backend writes the pixels; these two formats are finished here.
-// A traced SVG starts from a PNG, and a PDF is assembled from JPEG pages.
 export function intermediate(extension: string) {
   switch (extension) {
     case "svg":

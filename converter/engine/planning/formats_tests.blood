@@ -1,7 +1,5 @@
 namespace conversion
 
-// A backend that writes the given codecs, in every stream of every catalog
-// container, and draws every kind of picture. Host operations are named too.
 priv fn writing(codecs: [str]) -> Query {
     drawing(codecs, [.Stream, .Still, .Waveform])
 }
@@ -39,9 +37,8 @@ test "a movie with sound needs its soundtrack codec even when the first movie is
     inputs.sources.push(Source { kind: .Video, sound: true })
     assert available(inputs).is_empty()
     inputs.media = writing(["h264", "aac", "mp3"]).media
-    let both = available(inputs)
-    // M2TS requires AC-3 even when the other H.264 containers can use AAC.
-    assert both.len() + 1 == silent.len() && both[0].id == "mp4"
+    let all_but_m2ts_which_needs_ac3 = available(inputs)
+    assert all_but_m2ts_which_needs_ac3.len() + 1 == silent.len() && all_but_m2ts_which_needs_ac3[0].id == "mp4"
     inputs.media = writing(["h264", "aac", "ac3", "mp3"]).media
     assert available(inputs).len() == silent.len()
 }

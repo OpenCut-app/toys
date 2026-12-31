@@ -1,6 +1,3 @@
-// A headless Chromium-family browser and a static server for dist/, as core's
-// browser test finds and serves them. OPENCUT_BROWSER names an executable to
-// use instead of the search.
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -9,7 +6,6 @@ import { homedir } from "node:os";
 import { extname, join, normalize, sep } from "node:path";
 import { chromium, type Browser } from "playwright-core";
 
-/** Chromium builds Playwright has downloaded, newest first. */
 function downloaded(): string[] {
   const cache =
     process.env.PLAYWRIGHT_BROWSERS_PATH ||
@@ -63,7 +59,6 @@ const types: Record<string, string> = {
   ".json": "application/json",
 };
 
-/** Plain static files under a path, the way any host would serve dist/. */
 export async function serve(root: string, prefix = "/"): Promise<{ server: Server; url: string }> {
   const server = createServer(async (request, response) => {
     const full = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
@@ -80,6 +75,6 @@ export async function serve(root: string, prefix = "/"): Promise<{ server: Serve
     }
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  // localhost, not 127.0.0.1, so the page is a secure context.
-  return { server, url: `http://localhost:${(server.address() as AddressInfo).port}${prefix}` };
+  const secureContextHost = "localhost";
+  return { server, url: `http://${secureContextHost}:${(server.address() as AddressInfo).port}${prefix}` };
 }

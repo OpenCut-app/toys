@@ -1,7 +1,6 @@
 import { basename, extname } from "node:path";
 import type { Format, Kind } from "./formats.ts";
 
-// Blood describes output suffixes. These are additional input hints.
 const rawPhotos = ["dng", "cr2", "cr3", "nef", "arw", "raf", "rw2", "orf", "pef", "srw", "nrw", "rwl"];
 const otherExtensions: Record<Kind, string[]> = {
   image: [
@@ -109,7 +108,6 @@ function cueFor(name: string, family: Hint["family"], from: string): Hint["cue"]
   return "plain";
 }
 
-// The local probe also needs to select the reader without loading the engine.
 const markupReaders = new Map<string, "html" | "md">([
   [".htm", "html"],
   [".html", "html"],
@@ -136,8 +134,6 @@ export function hintFor(path: string, catalog: Format[]): Hint {
   return { family, from, cue: cueFor(name, family, from) };
 }
 
-// A GIF and a photo have different likely destinations even though both
-// are images to the encoder. No media file is opened to build the menu.
 export function groupFor(hint: Hint): Family {
   if (hint.cue === "live") return "live";
   return hint.cue === "animation" || ["gif", "apng", "avifs", "heifs", "heics"].includes(hint.from)
@@ -145,8 +141,6 @@ export function groupFor(hint: Hint): Family {
     : hint.family;
 }
 
-// Rough order of likely destinations, from everyday sharing to specialist
-// formats. These are preferences, never a filter on Blood's available outputs.
 const pictures =
   "webp jpg png pdf avif svg gif ico tiff heic bmp psd jxl apng jp2 tga exr hdr ppm qoi dpx pgm pbm pam jls pcx pfm sgi xbm";
 const movies = "mp4 mov webm mkv avi asf mpeg 3gp ts m2ts flv ogv vob 3g2 f4v";
@@ -252,8 +246,6 @@ function priorities(inputs: Hint[], family: Family) {
   }
 }
 
-// A mixed batch can converge on a format some files already have. Only move
-// a format to the end if the entire selection already matches it.
 export function defaultsFor(inputs: Hint[]) {
   const known = inputs.filter((input) => input.family !== "file");
   const hints = known.length ? known : inputs;
@@ -261,8 +253,6 @@ export function defaultsFor(inputs: Hint[]) {
   const family = families.size === 1 ? groupFor(hints[0]) : "file";
   const same = hints.every((i) => i.from === hints[0].from) && hints[0].from;
   let first = priorities(hints, family);
-  // Favor a destination that preserves what the files have in common.
-  // A movie plus a song generally wants audio, a movie plus a photo needs visuals.
   if (families.size > 1) {
     if (families.size === 2 && families.has("audio") && families.has("video") && !hints.some((i) => i.cue === "silent"))
       first = common.audio;

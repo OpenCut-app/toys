@@ -261,8 +261,7 @@ test("a cancelled model request stays offline and creates no file", async () => 
   assert.equal((await readdir(directory)).includes("cache"), false);
 });
 
-// Minimal RAR 4 stored member. No external fixtures or additional archiver required.
-function rar(name: string, contents: Buffer) {
+function minimalStoredRar4(name: string, contents: Buffer) {
   function header(type: number, flags: number, body: Buffer) {
     const bytes = Buffer.alloc(7 + body.length);
     bytes[2] = type;
@@ -299,7 +298,7 @@ test("RAR, 7z and compressed TAR keep member bytes and paths in ZIP", { skip: !s
   const text = Buffer.from("Meeting notes.\r\n");
   const name = "nested/notes.txt";
   await writeFile(join(root, name), text);
-  await writeFile(join(root, "meeting.rar"), rar(name, text));
+  await writeFile(join(root, "meeting.rar"), minimalStoredRar4(name, text));
   const run = promisify(execFile);
   await run("tar", ["-czf", "meeting.tar.gz", name], { cwd: root, windowsHide: true });
   await run("tar", ["-c", "--format", "7zip", "-f", "meeting.7z", name], { cwd: root, windowsHide: true });
@@ -312,7 +311,7 @@ test("RAR, 7z and compressed TAR keep member bytes and paths in ZIP", { skip: !s
 
 test("an archive with a parent reference cannot be published", { skip: !systemArchive }, async () => {
   const source = join(directory, "unsafe.rar");
-  await writeFile(source, rar("../outside.txt", Buffer.from("reject")));
+  await writeFile(source, minimalStoredRar4("../outside.txt", Buffer.from("reject")));
   await assert.rejects(local(source, "zip"));
   assert.ok(
     !(await readdir(directory)).some((n) => n === "unsafe.zip" || n === "outside.txt" || n.startsWith(".opencut-")),

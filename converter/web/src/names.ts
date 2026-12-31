@@ -1,5 +1,3 @@
-// What the page calls things: format titles, groups, file names and sizes.
-// Pure, so the tests run it in Node.
 import type { Format, Kind } from "../../host/engine.ts";
 
 const titles: Record<string, string> = {
@@ -18,7 +16,6 @@ export function formatTitle(id: string) {
   return titles[id] ?? id.toUpperCase();
 }
 
-/** A few words to find a format by, beyond its name. */
 const terms: Record<string, string> = {
   txt: "plain text ocr extract recognize",
   docx: "microsoft word document",
@@ -69,7 +66,6 @@ export const groups: { kind: Format["kind"]; title: string }[] = [
   { kind: "archive", title: "Archives" },
 ];
 
-/** Formats by group, in the catalog's order, keeping only groups with members. */
 export function grouped(formats: Format[], query = "") {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = formats.filter((format) => words.every((word) => keywords(format).includes(word)));
@@ -82,11 +78,9 @@ const models = ["glb", "gltf", "obj", "stl", "fbx", "usdz"];
 
 export interface Hint {
   kind?: Kind;
-  /** How the page reads it: the host's own reader, not the media backend. */
   reader?: "md" | "html" | "pdf" | "svg";
 }
 
-/** What a file's name alone says about it; the rest is up to the backend. */
 export function hintFor(name: string): Hint {
   const extension = extensionOf(name);
   if (extension === "md" || extension === "markdown") return { kind: "markup", reader: "md" };
@@ -107,17 +101,14 @@ export function baseName(name: string) {
   return (dot > 0 ? name.slice(0, dot) : name) || "file";
 }
 
-/** One PDF from several inputs, otherwise one output per input. */
 export function outputCount(format: Pick<Format, "id">, inputs: number) {
   return format.id === "pdf" && inputs > 1 ? 1 : inputs;
 }
 
-/** A page of a document, numbered to sort in order. */
 export function pageName(base: string, index: number, count: number) {
   return count > 1 ? `${base} - ${String(index + 1).padStart(String(count).length, "0")}` : base;
 }
 
-/** A name not yet taken, the way a desktop names a second copy. */
 export function uniqueName(name: string, taken: Set<string>) {
   const base = baseName(name);
   const extension = name.slice(base.length);
@@ -135,7 +126,6 @@ export function bytes(size: number) {
   return `${Number((size / 1e9).toFixed(2))} GB`;
 }
 
-/** A size such as "10 MB", "500kb" or "1.5 GB", in bytes. */
 export function parseLimit(value: string) {
   const match = /^(\d+(?:\.\d+)?)\s*(kb|mb|gb)$/i.exec(value.trim());
   if (!match) throw new Error("Enter a file size, for example 10 MB.");
@@ -144,7 +134,6 @@ export function parseLimit(value: string) {
   return size;
 }
 
-/** A height such as "1080" or "720p". */
 export function parseHeight(value: string) {
   if (!/^[1-9]\d*p?$/i.test(value.trim())) throw new Error("Enter a height, for example 1080p.");
   const height = Number.parseInt(value, 10);

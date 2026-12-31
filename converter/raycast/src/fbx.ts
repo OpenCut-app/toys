@@ -1,8 +1,5 @@
 import { Matrix3, Mesh, Vector3 } from "three";
 
-// Static FBX 7.4. Bake each node's world transform, keeping shared control
-// points and indexing the normals and UVs by polygon vertex. Positions are in
-// metres (100 centimetres per unit), matching the glTF coordinate system.
 export function* fbx(meshes: Mesh[]) {
   yield `; FBX 7.4.0 project file
 ; Created by OpenCut
@@ -103,7 +100,6 @@ Objects:  {
   yield "}\n";
 }
 
-// Avoid creating a second copy of the complete text for large meshes.
 function* numbers(name: string, count: number, stride: number, indent: number, value: (i: number) => string) {
   const tabs = "\t".repeat(indent);
   let chunk = tabs + name + ": *" + count * stride + " {\n" + tabs + "\ta: ";

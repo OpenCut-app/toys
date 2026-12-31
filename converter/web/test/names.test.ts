@@ -34,7 +34,6 @@ test("a file's name chooses the page's own readers", () => {
   assert.deepEqual(hintFor("scan.pdf"), { kind: "document", reader: "pdf" });
   assert.deepEqual(hintFor("logo.svg"), { kind: "image", reader: "svg" });
   assert.deepEqual(hintFor("chair.glb"), { kind: "model" });
-  // Media is judged by its bytes, never its name.
   assert.deepEqual(hintFor("clip.mp4"), {});
   assert.deepEqual(hintFor("README"), {});
 });

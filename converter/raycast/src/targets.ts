@@ -31,8 +31,6 @@ export interface Job {
 
 export type Settings = Record<string, Conversion | undefined>;
 
-// The form only needs names. Once a submission has read the streams, narrow
-// the same menu to outputs supported by every input and the installed codecs.
 export function selectionFor(
   paths: string[],
   engine: Engine,
@@ -57,8 +55,6 @@ export function selectionFor(
     available = paths.every((path) => sources.has(path)) ? [...engine.outputs(...files).values()] : [];
   } else {
     available = engine.suggestions(kinds);
-    // GIFs, named animations and camera photos with a possible Live Photo
-    // companion can have motion. The stream check on submit is authoritative.
     const pictures = hints.filter((hint) => hint.family === "image");
     if (
       pictures.length &&
@@ -96,8 +92,6 @@ export function makeJob(
   settings: Settings = {},
 ): Job | undefined {
   const { paths, count, requirements } = selection;
-  // A requested format must work for the whole selection. Never substitute
-  // a suggestion for an explicit shortcut or run just the compatible files.
   const destinations = destinationsFor(selection, choice);
   const selected = choice ? destinations.find((item) => outputExtension(item) === choice) : destinations[0];
   if (!selected) return;
@@ -115,7 +109,6 @@ export function makeJob(
 }
 
 export function learn(history: History, job: Job, saved: Set<string>, catalog: Format[], now = Date.now()): History {
-  // A website's format restrictions say little about personal preference.
   if (job.requirements) return history;
   const done = job.paths.filter((path) => saved.has(path));
   if (!done.length) return history;

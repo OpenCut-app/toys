@@ -40,15 +40,15 @@ function destination(source: string, options: Conversion) {
   }
 }
 
-// Publish a completed file without an existence check that another writer could race.
+const hardLinksUnsupported = ["EPERM", "ENOTSUP", "EXDEV", "ENOSYS"];
+
 async function publish(staged: string, directory: string, name: string, extension: string) {
   for (let index = 1; ; index++) {
     const suffix = index === 1 ? "" : ` (${index})`;
     const target = join(directory, `${name}${suffix}.${extension}`);
     try {
       await link(staged, target).catch((error: NodeJS.ErrnoException) => {
-        // FAT volumes and some network shares do not support hard links.
-        if (!["EPERM", "ENOTSUP", "EXDEV", "ENOSYS"].includes(error.code ?? "")) throw error;
+        if (!hardLinksUnsupported.includes(error.code ?? "")) throw error;
         return copyFile(staged, target, constants.COPYFILE_EXCL);
       });
       return target;
@@ -63,17 +63,17 @@ function requireMedia(tools: Tools) {
   return tools.media;
 }
 
-// A still from a movie is the chosen frame, by number or by its time.
 function at(job: Job, frame?: Frame): Job {
   if (!frame || !job.video) return job;
   const pick = "index" in frame ? { frame: frame.index } : { seek_ms: Math.round(frame.seconds * 1000) };
   return { ...job, video: { ...job.video, ...pick } };
 }
 
+const maxTracedSide = 1536;
+
 function traceResolution(job: Job): Job {
-  // Color tracing allocates several working buffers per pixel in WebAssembly.
   const { width, height } = job.video!;
-  const scale = Math.min(1, 1536 / Math.max(width, height));
+  const scale = Math.min(1, maxTracedSide / Math.max(width, height));
   const size = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
   return { ...job, video: { ...job.video!, ...size } };
 }
@@ -96,14 +96,12 @@ async function renderPage(
   onProgress?: (fraction: number) => void,
 ): Promise<Output> {
   const { format, maxBytes } = options;
-  // Always stage with the canonical writer. Alternate suffixes only affect publication.
   const extension = format.id;
   const container = intermediate(extension);
   const file = join(scratch, `output-${index}.${container}`);
   let source = page.input;
   let decoded: string | undefined;
   if (source.reader) {
-    // At most one decoded input page is needed at a time.
     const target = join(scratch, "source." + (source.reader === "webp" ? "apng" : "png"));
     const { width, height } = await imageTask(
       tools.assets,
@@ -122,7 +120,6 @@ async function renderPage(
     page.frame ??= await representativeFrame(media, source, signal);
   }
   const job = at(format.id === "svg" ? traceResolution(plan.job!) : plan.job!, page.frame);
-  // Keep the soundtrack and the clip's full length; refit only the rates.
   const refine =
     maxBytes && format.kind !== "image"
       ? (bytes: number) => {
@@ -133,8 +130,6 @@ async function renderPage(
   await media.encode(source.path, job, { target: file, signal, refine, progress: onProgress });
   const { size } = await stat(file);
   if (decoded) await unlink(decoded);
-  // Even a timed video stream may yield only one frame. Some muxers then
-  // silently write a still. Check the staged file before giving it a name.
   if (plan.animation && !encodingFor(options).still && (await inspect(tools, file, signal)).kind !== "video")
     throw new Error(`${formatTitle(options)} needs multiple frames. Choose PNG for a still picture.`);
   signal.throwIfAborted();
@@ -144,8 +139,6 @@ async function renderPage(
   return { path: finished, size: (await stat(finished)).size };
 }
 
-// Only publish a complete file that fits. Every attempt starts from the
-// original pixels. A PDF is measured as one document, including its overhead.
 async function stage(
   tools: Tools,
   planner: Planner,
@@ -164,8 +157,6 @@ async function stage(
     const images: Output[] = [];
     const parts: PdfPart[] = [];
     for (const [index, page] of pages.entries()) {
-      // Copy an untouched PDF once, including all its pages. Rendering it
-      // through JPEG would discard text and vector content.
       if (keepPages && page.input.reader === "pdf") {
         if (page.index === 0) parts.push({ type: "pdf", path: page.input.path });
         continue;
@@ -202,7 +193,6 @@ async function stage(
     if (!encodingFor(options).fixed_quality && quality > 60) {
       quality = Math.max(60, Math.floor(quality * Math.min(0.9, Math.sqrt(ratio))));
     } else {
-      // Pixel count changes roughly with the square of the height.
       scale *= Math.min(0.9, Math.sqrt(ratio) * 0.94);
     }
   }
@@ -249,8 +239,6 @@ async function renderLocal(
 ): Promise<Output> {
   const target = join(scratch, "output." + options.format.id);
   if (operation === "duplicate") {
-    // Stage an independent copy. Publishing a hard link to the original
-    // would let an edit to either name change both files.
     await copyFile(source.path, target, constants.COPYFILE_EXCL);
   } else if (operation === "transcribe") {
     await transcript(tools, source, target, signal, report);
@@ -326,7 +314,6 @@ export async function convert(
     const documents = outputCount(options.format, pages.length) === 1 ? [pages] : pages.map((page) => [page]);
     const staged: Output[] = [];
     for (const [index, document] of documents.entries()) {
-      // Distinct paths are needed when one PDF produces several page files.
       const work = documents.length > 1 ? join(scratch, String(index)) : scratch;
       if (work !== scratch) await mkdir(work);
       staged.push(

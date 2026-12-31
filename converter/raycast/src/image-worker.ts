@@ -108,7 +108,6 @@ async function processImage(request: ImageTask): Promise<ImageInfo> {
       const photo = await document.embedJpg(await readFile(path));
       const page = document.addPage([photo.width, photo.height]);
       page.drawImage(photo);
-      // Release the JPEG embedder before reading the next photo.
       await photo.embed();
     }
     await writeFile(request.target, await document.save());
@@ -126,7 +125,6 @@ async function processImage(request: ImageTask): Promise<ImageInfo> {
   const width = data.readUInt32BE(16),
     height = data.readUInt32BE(20);
   const vector = convertBuffer(data, { preset: "poster", optimize: 1 });
-  // Trace on a bounded raster. The SVG viewport keeps the requested dimensions.
   const viewport = `width="${request.size.width}" height="${request.size.height}" viewBox="0 0 ${width} ${height}"`;
   await writeFile(request.target, vector.replace(`width="${width}" height="${height}"`, viewport));
   return { width, height };

@@ -12,9 +12,7 @@ import { managedTools } from "./downloads.ts";
 export interface Tools {
   cache: string;
   assets: string;
-  /** The media backend, when FFmpeg is installed. */
   media?: MediaBackend<string>;
-  /** What the engine may offer: the backend's capabilities and local converters. */
   offer: Offer;
 }
 
@@ -24,11 +22,10 @@ export class MissingTools extends Error {
   }
 }
 
-// Converters this extension runs itself, without the media backend.
-const operations = ["markup", "document", "ocr", "transcribe", "archive", "mesh", "trace", "pdf"];
+const ownConverters = ["markup", "document", "ocr", "transcribe", "archive", "mesh", "trace", "pdf"];
 
 export function localTools(assets: string, cache: string): Tools {
-  return { assets, cache, offer: { media: { read: [], write: [], pictures: [] }, operations } };
+  return { assets, cache, offer: { media: { read: [], write: [], pictures: [] }, operations: ownConverters } };
 }
 
 export function nativeOcr(path: string) {
@@ -63,7 +60,7 @@ export async function findTools(
       throw error;
     }
     const media = await createFfmpegBackend({ ffmpeg, ffprobe });
-    return { media, assets, cache, offer: { media: media.capabilities, operations } };
+    return { media, assets, cache, offer: { media: media.capabilities, operations: ownConverters } };
   }
   throw new MissingTools();
 }

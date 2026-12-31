@@ -1,5 +1,3 @@
-// One PDF from whole PDFs and JPEG photos, with pdf-lib, as the Raycast
-// extension's image worker does it.
 import { PDFDocument } from "pdf-lib";
 
 export type Part = { type: "pdf" | "jpeg"; data: Blob };
@@ -21,7 +19,6 @@ export async function assemble(parts: Part[]) {
     const photo = await document.embedJpg(await bytes(data));
     const page = document.addPage([photo.width, photo.height]);
     page.drawImage(photo);
-    // Release the JPEG embedder before reading the next photo.
     await photo.embed();
   }
   if (!document.getPageCount()) throw new Error("There are no pages to combine.");

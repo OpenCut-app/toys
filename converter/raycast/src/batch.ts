@@ -81,7 +81,6 @@ export function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-// Work can finish out of order. Always present results in selection order.
 async function processFiles<T, R>(
   files: T[],
   limit: number,
@@ -158,8 +157,6 @@ export async function inspectFiles(
 }
 
 function conversionLimit(sources: Source[]) {
-  // Avoid running several large decoders at once. Equal stems need ordered
-  // publication so the first selected file gets the unnumbered name.
   const names = new Set<string>();
   let largest = 1;
   for (const { kind, path, picture } of sources) {
@@ -185,8 +182,6 @@ export async function convertFiles(
   type Task = { sources: Source[]; inputs?: string[] };
   const tasks: Task[] = [];
   const settled: Result[] = [];
-  // Group first. An existing PDF is a set of pages in a combined document,
-  // even when that file on its own would need no changes.
   if (outputCount(options.format, batch.sources.length) < batch.sources.length) {
     tasks.push({ sources: batch.sources });
   } else {

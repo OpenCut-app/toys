@@ -434,7 +434,7 @@ test("a multipage PDF produces a new folder per run, with every page in order", 
   await writeFile(path, await document.save());
   const source = await inspect(tools, path);
   assert.ok(alreadyMatches(source, { ...options("pdf"), width: 480 }));
-  assert.ok(!alreadyMatches(source, { ...options("pdf"), width: 400 })); // Only page two is wider.
+  assert.ok(!alreadyMatches(source, { ...options("pdf"), width: 400 }));
   const a = await convert(tools, planner, source, options("png"), signal);
   const b = await convert(tools, planner, source, options("png"), signal);
   assert.notEqual(a.path, b.path);
@@ -724,7 +724,6 @@ test("Live Photo pairs convert the motion once, regardless of selection order", 
   const companion = join(directory, "IMG_1276.MOV");
   const id = "a3177da6-a0ac-4b28-a09c-bcf0c8b07fff";
   await generate("-f", "lavfi", "-i", "testsrc2=size=480x320", "-frames:v", "1", photo);
-  // A paired motion track and an asset ID in the still's metadata region.
   await writeFile(photo, id, { flag: "a" });
   await generate(
     "-f",
@@ -769,7 +768,6 @@ test("Live Photo pairs convert the motion once, regardless of selection order", 
       assert.equal(selectionFor([photo], engine, history).formats[0].id, "webp");
     }
   }
-  // With the identifier gone, the same neighboring movie must be ignored.
   await writeFile(photo, (await readFile(photo)).subarray(0, -id.length));
   const ordinary = await inspectFiles(tools, [photo], signal, () => {}, options("mp4"));
   assert.equal(ordinary.sources[0].kind, "image");

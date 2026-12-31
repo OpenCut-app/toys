@@ -37,17 +37,16 @@ function isChrome({ tagName, properties, children }: Element, inContent: boolean
   if (/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(properties.style ?? "")) return true;
   if (tagName === "img" && !properties.alt && Number(properties.width) === 1 && Number(properties.height) === 1)
     return true;
-  // An article title can be the page's only header, including in an HTML fragment.
   return (
     tagName === "header" && !inContent && !children.some((child) => child.type === "element" && child.tagName === "h1")
   );
 }
 
-// Keep relative references when the saved page doesn't supply a base URL.
-// Parsing URLs here never reads the linked file or contacts the site.
+const relativeReferencesOnly = "https://example.invalid/";
+
 function link(value: unknown, base?: URL) {
   if (typeof value !== "string" || !value.trim()) return;
-  const url = URL.parse(value, base ?? "https://example.invalid/");
+  const url = URL.parse(value, base ?? relativeReferencesOnly);
   if (!url || !["http:", "https:", "mailto:", "tel:"].includes(url.protocol)) return;
   return base ? url.href : value.trim();
 }
@@ -75,7 +74,6 @@ function pageContent(html: string) {
         const href = image
           ? (link(properties.src, base) ?? link(properties.dataSrc, base))
           : link(properties.href, base);
-        // A linked thumbnail already has a destination. Use its alt text as the label.
         if (image) {
           const value = properties.alt || properties.title || (href ? "Image" : "");
           node.children = [{ type: "text", value }];
@@ -92,7 +90,6 @@ function pageContent(html: string) {
   return mains.length === 1 && toText(mains[0]).trim() ? mains[0] : root;
 }
 
-/** `name` is the source file's name without its extension: the HTML page title. */
 export function convertMarkup(source: string, input: "md" | "html", format: "md" | "html" | "txt", name: string) {
   const text = source.replace(/^\uFEFF/, "");
   const html = input === "md" ? micromark(text, { extensions: [gfm()], htmlExtensions: [gfmHtml()] }) : text;

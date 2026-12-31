@@ -12,8 +12,6 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "skipLibCheck": true,
-    // Core's sources and the Raycast extension's shared converters sit in
-    // folders without node_modules in CI, so their imports resolve to this package's.
     "paths": {
       "mediabunny": ["./node_modules/mediabunny"],
       "hast-util-from-html": ["./node_modules/hast-util-from-html"],
@@ -27,5 +25,5 @@
       "three": ["./node_modules/@types/three"]
     }
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["src", "test", "vite.config.ts", "../raycast/src/tesseract.d.ts"]
 }

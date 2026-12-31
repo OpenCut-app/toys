@@ -5,8 +5,8 @@ const width = 64;
 const pixels = width * 36;
 const samples = 96;
 
-// For short clips use frame numbers so variable delays, low rates and
-// non-seekable animations all choose the exact frame that was scored.
+const longRecordingMs = 20000;
+
 export type Frame = { index: number } | { seconds: number };
 
 function features(gray: Uint8Array) {
@@ -27,7 +27,6 @@ function features(gray: Uint8Array) {
   const mean = total / pixels;
   const contrast = Math.sqrt(Math.max(0, squares / pixels - mean * mean));
   const detail = Math.min(1, edges / (pixels * 22));
-  // A hard cut to a white slide or black leader should lose to real content.
   const exposure = Math.min(1, mean / 45, (255 - mean) / 35);
   const score = 2 * exposure + visible / pixels + Math.min(1, contrast / 45) + detail;
   return { histogram, score, blank: mean < 12 || mean > 248 };
@@ -58,8 +57,7 @@ export async function representativeFrame(
   signal: AbortSignal,
 ): Promise<Frame | undefined> {
   const candidates: (ReturnType<typeof features> & { frame: Frame })[] = [];
-  if (source.durationMs > 20000 && !source.reader && !/\.(gif|apng|avif|png)$/i.test(source.path)) {
-    // Seek into long recordings instead of decoding minutes or hours of video.
+  if (source.durationMs > longRecordingMs && !source.reader && !/\.(gif|apng|avif|png)$/i.test(source.path)) {
     for (const fraction of [0.5, 0.28, 0.72, 0.13, 0.87, 0.4, 0.6, 0.04, 0.96]) {
       const seconds = Math.round(source.durationMs * fraction) / 1000;
       const [preview] = await sample(media, source, signal, 1, seconds).catch(() => {
@@ -78,7 +76,6 @@ export async function representativeFrame(
     const previews = await sample(media, source, signal, stride);
     previews.forEach((preview, index) => candidates.push({ ...preview, frame: { index: index * stride } }));
   }
-  // Favor the look that recurs through the clip over a single sharp flash.
   const visible = candidates.filter((candidate) => !candidate.blank);
   const pool = visible.length ? visible : candidates;
   const typical = new Float64Array(16);

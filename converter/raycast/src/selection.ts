@@ -12,8 +12,6 @@ interface Application {
 }
 
 export function isExplorerContext(app: Application) {
-  // Raycast may have taken focus by the time the command loads. A known
-  // unrelated foreground app must never inherit a background selection.
   return [app.path, app.windowsAppId, app.name].some(
     (value) =>
       value && /(?:^|[\\/!])(?:explorer|raycast|file explorer|microsoft\.windows\.explorer)(?:\.exe)?$/i.test(value),
@@ -25,7 +23,6 @@ export async function selectedFiles(
   explorer?: () => Promise<string[]>,
   frontmost?: () => Promise<Application>,
 ): Promise<string[]> {
-  // Raycast can reject or return an empty list when the launcher takes focus.
   const items = await raycast().catch(() => []);
   if (items.length) return items.map((item) => item.path);
   if (!explorer) return [];
@@ -39,7 +36,6 @@ export async function explorerSelection(assets: string, signal: AbortSignal): Pr
   const helper = join(assets, "explorer-selection.exe");
   const { stdout } = await execute(helper, [], options).catch(async (error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
-    // Bundles built outside Windows ship the same source without a Windows executable.
     const shell = join(
       process.env.SystemRoot ?? "C:\\Windows",
       "System32",
@@ -54,8 +50,6 @@ export async function explorerSelection(assets: string, signal: AbortSignal): Pr
   return stdout.split(/\r?\n/).filter(Boolean);
 }
 
-// These are known non-inputs. Keep unrecognized extensions probeable for
-// media with unusual names.
 export function eligibleFiles(paths: string[]) {
   const accepted: string[] = [],
     ignored: string[] = [];

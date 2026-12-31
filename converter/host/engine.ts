@@ -1,7 +1,3 @@
-// The converter's Blood engine, for any host: the format catalog and the
-// planner, called through JSON. Platform code supplies the WASM module and
-// what its media backend and own converters can do; nothing here knows which
-// backend that is.
 import type { Capabilities, Job } from "../../../core/media/coding.ts";
 
 type OutputKind = "image" | "audio" | "video" | "subtitle" | "document" | "archive" | "model";
@@ -30,14 +26,11 @@ export interface Format {
   aliases: string[];
 }
 
-/** What the host can do: its media backend, and its own converters. */
 export interface Offer {
   media?: Capabilities;
-  /** Host converters: "markup", "document", "ocr", "transcribe", "archive", "mesh", "trace" and "pdf". */
   operations?: string[];
 }
 
-/** The streams of one input, as the backend probed them. */
 export interface Streams {
   kind: Kind;
   durationMs: number;
@@ -64,7 +57,6 @@ export interface Plan {
   estimated_bytes: number;
   animation: boolean;
   fps_limit: number;
-  /** What the media backend runs, for a media operation. */
   job: Job | null;
 }
 
@@ -85,7 +77,6 @@ export function encodingFor({ format, encoding }: Pick<Settings, "format" | "enc
   return selected;
 }
 
-/** The planner's input for one source and the chosen settings. */
 export function requestFor(source: Streams, settings: Settings, measuredBytes = 0) {
   const { format, quality, height, maxBytes } = settings;
   const picture = source.picture;
@@ -115,7 +106,6 @@ export function requestFor(source: Streams, settings: Settings, measuredBytes = 
 
 export const rebuild = "Rebuild the OpenCut conversion engine.";
 
-/** The two engine entry points, with JSON in and out. */
 export function bindEngine(wasm: WebAssembly.Module) {
   const core = new WebAssembly.Instance(wasm).exports as Core;
   if (!core.oc_convert_formats || !core.oc_convert_plan) throw new Error(rebuild);
@@ -138,8 +128,6 @@ export function bindEngine(wasm: WebAssembly.Module) {
           const length = Number(call(start, input.length, out, capacity));
           if (length <= 0) break;
           if (length <= capacity) return JSON.parse(decoder.decode(new Uint8Array(core.memory.buffer, out, length)));
-          // Blood reports the exact size without writing partial JSON. Keep it
-          // for later calls so selecting another file takes just one request.
           capacity = length;
         } finally {
           core.blood_free(start, total);
@@ -157,15 +145,9 @@ export function bindEngine(wasm: WebAssembly.Module) {
   };
 }
 
-/**
- * The catalog and the formats one host can write for each combination of
- * inputs. Each combination is asked once, whatever the batch size.
- */
 export function createCatalog(wasm: WebAssembly.Module, offer?: Offer) {
   const engine = bindEngine(wasm);
   const catalog = engine.formats({});
-  // An older local WASM build can export both functions but still return
-  // an older catalog. Fail before showing any choices.
   if (!catalog.length || catalog.some((f) => !f.encodings?.length || typeof f.encodings[0].still !== "boolean"))
     throw new Error(rebuild);
   const menus = new Map<string, Map<string, Format>>();
@@ -185,7 +167,6 @@ export function createCatalog(wasm: WebAssembly.Module, offer?: Offer) {
     return compatible(files.map((file) => ({ kind: file.kind, sound: Boolean(file.sound) })));
   }
 
-  // Names for a menu before any file is read: every format these kinds allow.
   function suggestions(kinds: Set<Kind>) {
     const sources = [...kinds].map((kind) => ({ kind, sound: kind === "video" || kind === "audio" }));
     return [...compatible(sources, false).values()];

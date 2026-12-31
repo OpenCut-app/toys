@@ -1,7 +1,3 @@
-/// <reference types="vite/client" />
-// PDFs and text recognition, in a worker the page terminates to cancel. The
-// WebAssembly and the English model are files of this site, fetched only
-// when a conversion needs them.
 import { PDFiumLibrary } from "@hyzyla/pdfium";
 import pdfiumWasm from "@hyzyla/pdfium/pdfium.wasm?url";
 import ocrWasm from "tesseract.js-core/tesseract-core-simd-lstm.wasm?url";
