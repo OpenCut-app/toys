@@ -1,0 +1,132 @@
+{
+  "fps": 24,
+  "frames": 1440,
+  "shots": {
+    "launch": 0,
+    "imageTitle": 200,
+    "note": 281,
+    "picture": 350,
+    "ocr": 449,
+    "copy": 502,
+    "videoTitle": 557,
+    "video": 636,
+    "listen": 700,
+    "transcript": 792,
+    "save": 856,
+    "gifTitle": 932,
+    "gif": 1011,
+    "convert": 1082,
+    "loop": 1137,
+    "credits": 1294,
+    "tail": 1430
+  },
+  "type": [
+    92,
+    100,
+    107,
+    117,
+    124,
+    132,
+    138
+  ],
+  "filter": [
+    654,
+    659,
+    664,
+    668
+  ],
+  "keys": {
+    "open": 191,
+    "paste": 343,
+    "imageMenu": 374,
+    "highlightText": 398,
+    "selectText": 420,
+    "readImage": 441,
+    "copyMenu": 502,
+    "copyText": 538,
+    "videoMenu": 647,
+    "selectTranscript": 678,
+    "transcribe": 693,
+    "period": 839,
+    "saveMenu": 856,
+    "saveText": 907,
+    "gifMenu": 1034,
+    "highlightGif": 1056,
+    "selectGif": 1082,
+    "readGif": 1125
+  },
+  "voice": [
+    [
+      0.5,
+      2.1,
+      1.3,
+      "Open Raycast."
+    ],
+    [
+      2.9,
+      4.35,
+      3.8,
+      "Type “convert”."
+    ],
+    [
+      5.4,
+      8.35,
+      9.95,
+      "Sometimes, you only want the words."
+    ],
+    [
+      9.2,
+      12.25,
+      13.7,
+      "Paste a screenshot and choose Text."
+    ],
+    [
+      13.3,
+      15.2,
+      19.65,
+      "They're ready to copy."
+    ],
+    [
+      16.35,
+      18.75,
+      25.9,
+      "And if the words were spoken?"
+    ],
+    [
+      20,
+      22.9,
+      29.6,
+      "Wait until the sky turns red."
+    ],
+    [
+      24,
+      27.8,
+      33.85,
+      "A transcript you can edit,\ncopy, or save."
+    ],
+    [
+      28.85,
+      32.55,
+      41.65,
+      "And it’s the moment itself\nyou want to keep?"
+    ],
+    [
+      34.1,
+      36.1,
+      48.45,
+      "Let it play again."
+    ],
+    [
+      37.35,
+      39.65,
+      54.1,
+      "OpenCut for Raycast."
+    ],
+    [
+      40.5,
+      42.2,
+      56.9,
+      "Built with Blood."
+    ]
+  ]
+}

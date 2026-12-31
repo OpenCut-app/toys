@@ -1,0 +1,14 @@
+{
+  "name": "opencut-film",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "converter": "node ../../converter/demo/render.mjs"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "0.1.80",
+    "@fontsource/inter": "5.2.6",
+    "@fontsource/instrument-serif": "5.2.5",
+    "@fontsource/ibm-plex-mono": "5.2.5"
+  }
+}
