@@ -3,27 +3,31 @@ name: File converter
 on:
   push:
     branches: [main]
-    paths:
+    paths: &converter-paths
       - "converter/**"
       - "_redirects"
       - "wrangler.jsonc"
+      - "wrangler.staging.jsonc"
       - "lint/**"
       - "package*.json"
       - ".github/workflows/converter.yml"
   pull_request:
-    paths:
-      - "converter/**"
-      - "_redirects"
-      - "wrangler.jsonc"
-      - "lint/**"
-      - "package*.json"
-      - ".github/workflows/converter.yml"
+    types: [opened, synchronize, reopened, closed]
+    paths: *converter-paths
 
 permissions:
   contents: read
 
+concurrency:
+  group: converter-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  WRANGLER_VERSION: "4.173.1"
+
 jobs:
   engine:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -127,11 +131,100 @@ jobs:
           cp _redirects site/
       - name: Check the Cloudflare deployment
         working-directory: toys
-        run: npx --yes wrangler@4.173.1 deploy --dry-run
+        run: |
+          npx --yes "wrangler@$WRANGLER_VERSION" versions upload --dry-run
+          npx --yes "wrangler@$WRANGLER_VERSION" deploy --dry-run --config wrangler.staging.jsonc
       - uses: actions/upload-artifact@v4
         with:
           name: converter-web
           path: |
             toys/wrangler.jsonc
+            toys/wrangler.staging.jsonc
             toys/site
           if-no-files-found: error
+
+  preview:
+    needs: web
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: converter-web
+      - name: Publish the tested site for this PR
+        id: deploy
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          result=$(npx --yes "wrangler@$WRANGLER_VERSION" preview --config wrangler.staging.jsonc --name "pr-$PR" --ignore-base-config --json)
+          url=$(jq -er '.preview.urls[0]' <<< "$result")
+          echo "url=$url/converter/" >> "$GITHUB_OUTPUT"
+          echo "[Open the Converter preview]($url/converter/)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify the preview serves the tested build
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: &verify-site |
+          for file in index.html convert.wasm; do
+            curl -fsSL --max-time 30 --retry 5 --retry-all-errors "$URL$file" -o "$RUNNER_TEMP/$file"
+            cmp "site/converter/$file" "$RUNNER_TEMP/$file"
+          done
+
+  remove-preview:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      deployment: false
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Remove this PR's preview and its deployments
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if ! result=$(npx --yes "wrangler@$WRANGLER_VERSION" preview delete --worker-name opencut-toys-staging --name "pr-$PR" --skip-confirmation 2>&1); then
+            if [[ "$result" != *"[code: 10025]"* ]]; then
+              echo "$result" >&2
+              exit 1
+            fi
+            echo "No preview to remove."
+          fi
+
+  production:
+    needs: [web, raycast]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: &production-url https://toys.opencut.app/converter/
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: converter-web
+      - name: Publish the tested version without changing the domain
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/upload.jsonl"
+          npx --yes "wrangler@$WRANGLER_VERSION" versions upload --message "$GITHUB_SHA"
+          version=$(jq -er 'select(.type == "version-upload" and .worker_name == "opencut-toys") | .version_id' "$WRANGLER_OUTPUT_FILE_PATH")
+          npx --yes "wrangler@$WRANGLER_VERSION" versions deploy "$version@100%" --yes --message "$GITHUB_SHA"
+      - name: Verify production serves the tested build
+        env:
+          URL: *production-url
+        run: *verify-site
