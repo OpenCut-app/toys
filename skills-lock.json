@@ -1,8 +1,8 @@
 {
   "skills": {
     "prose": {
-      "commit": "9730a8d20bb098cd55c333f7e09a7d602747b813",
-      "computedHash": "a7016019e347269196086ff4e49a26f3108f953658193f3ceaf039b1986966f1",
+      "commit": "55f4a8db54fdba20d9127da7ce728e385bbc1aef",
+      "computedHash": "f9a22d3dd1ef25273ceffee3c53d39f06ffb910fb0bb13c4583c1c32a644b254",
       "skillPath": "skills/prose/SKILL.md",
       "source": "OpenCut-app/skills",
       "sourceType": "github"
