@@ -5,12 +5,16 @@ on:
     branches: [main]
     paths:
       - "converter/**"
+      - "_redirects"
+      - "wrangler.jsonc"
       - "lint/**"
       - "package*.json"
       - ".github/workflows/converter.yml"
   pull_request:
     paths:
       - "converter/**"
+      - "_redirects"
+      - "wrangler.jsonc"
       - "lint/**"
       - "package*.json"
       - ".github/workflows/converter.yml"
@@ -115,8 +119,19 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+      - name: Stage the tested converter at /converter/
+        working-directory: toys
+        run: |
+          mkdir site
+          mv converter/web/dist site/converter
+          cp _redirects site/
+      - name: Check the Cloudflare deployment
+        working-directory: toys
+        run: npx --yes wrangler@4.173.1 deploy --dry-run
       - uses: actions/upload-artifact@v4
         with:
           name: converter-web
-          path: toys/converter/web/dist
+          path: |
+            toys/wrangler.jsonc
+            toys/site
           if-no-files-found: error
